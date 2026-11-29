@@ -1,0 +1,159 @@
+{
+  "id": "ltx_outpaint",
+  "label": "LTX Outpaint",
+  "description": "LTX-2.5 + the In/Outpainting IC-LoRA (two stages) extends a clip beyond its frame: the area between the plate and the 'extend area' box is generated for every frame. Output: an EXR sequence in ACES2065-1 of the whole extended frame in plate pixels, plate frame numbers, no audio.",
+  "usage": [
+    "Extends a clip beyond its frame (LTX-2.5 In/Outpainting IC-LoRA, two stages). Whole input range is sent; tick 'input range' to send only first-last (max 241 frames).",
+    "With the panel open, drag the 'extend area' box outside the plate in the viewer. It starts as the whole plate, which adds nothing. Or pick an 'aspect' (16:9, 9:16, 1:1) to snap it to that shape around the plate.",
+    "prompt: optional. Describe the shot as a normal video prompt (the scene, not an edit). Empty = the model continues what it sees.",
+    "refine prompt: the local Gemma enhancer rewrites your text first. It does NOT see the plate, so with an empty prompt it invents a scene - leave it off unless you wrote a prompt.",
+    "Plate + extensions are fitted into a 1920x1088 working canvas (advanced: max working canvas) and scaled back to plate pixels, so the new area is softer than the plate (about 0.44x for a 4K plate).",
+    "The blend also regenerates the plate next to the new area (about 150-180 px at 1920 wide, see advanced: blend dilation) and shifts the whole frame slightly: Merge the original plate back over its area.",
+    "Output: the whole bigger frame; Bring in output adds a Transform that lines it up with the plate.",
+    "highlights: 'roll off' (default) compresses values above 1 going in: highlights return approximate, saturated colours shift, deep shadows are crushed and new near-whites come back hot. 'clip' cuts at 1 and keeps shadows open.",
+    "License (checked 2026-11): LTX-2.x Community - commercial use is free under $10M annual revenue (affiliates count); above that needs a paid license. Generated content must be disclosed as machine-generated when distributed."
+  ],
+  "api": "ltx_outpaint.api.json",
+  "suffix": "LTXOutpaint",
+  "input_name": "plate",
+  "max_frames": 241,
+  "max_frames_input": {
+    "node": "9027",
+    "input": "max_frames",
+    "tooltip": "Longer ranges need more VRAM and RAM."
+  },
+  "read": {
+    "node": "9026"
+  },
+  "write": {
+    "node": "9030"
+  },
+  "extend_area": {"node": "9027", "prefix": "extend_"},
+  "output": {
+    "kind": "image",
+    "colorspace": "ACES - ACES2065-1",
+    "convert": true,
+    "tooltip": "LTX works on display-referred images, so highlights are rolled off or clipped (see the highlights knob). The result is the whole extended frame in plate pixels.",
+    "offset": {"extend_area": true}
+  },
+  "knobs": [
+    {"name": "extend_area", "label": "extend area", "type": "bbox", "tooltip": "With the panel open, drag this box outside the plate in the viewer: the plate stays put and the area between the plate and the box is generated. It starts as the whole plate, which adds nothing, and a side pulled inside the plate adds nothing either. In plate pixels."},
+    {"name": "extend_aspect", "label": "aspect", "type": "choice", "values": ["custom", "16:9", "9:16", "1:1"], "default": "custom", "tooltip": "Snaps the extend area to the smallest box of that shape that holds the whole plate, centred on it. Move the box to put more of the new area on one side; dragging a handle changes the shape and sets this back to custom. Anamorphic plates: the shape as seen, with the pixel aspect counted."},
+    {
+      "name": "prompt",
+      "label": "prompt",
+      "type": "multiline",
+      "default": "",
+      "node": "5404",
+      "input": "value",
+      "tooltip": "Optional. A normal video prompt describing the shot (the scene, not the edit). Empty = the model just continues what it sees."
+    },
+    {
+      "name": "refine_prompt",
+      "label": "refine prompt",
+      "type": "bool",
+      "default": false,
+      "node": "5408:5610",
+      "input": "switch",
+      "tooltip": "Let the local Gemma enhancer rewrite the prompt first. It doesn't see the plate, so with an empty prompt it invents a scene. Slower."
+    },
+    {
+      "name": "seed",
+      "label": "seed",
+      "type": "int",
+      "default": 42,
+      "targets": [
+        {"node": "5410:4832", "input": "noise_seed"},
+        {"node": "5414:5210", "input": "noise_seed"},
+        {"node": "5408:5608", "input": "sampling_mode.seed"},
+        {"node": "5408:5406", "input": "sampling_mode.seed"}
+      ]
+    },
+    {
+      "name": "highlights",
+      "label": "highlights",
+      "type": "choice",
+      "values": ["Utility - sRGB - Texture", "Output - sRGB"],
+      "labels": ["clip", "roll off"],
+      "default": "Output - sRGB",
+      "targets": [
+        {"node": "9026", "input": "output_colorspace"},
+        {"node": "9030", "input": "from_colorspace"}
+      ],
+      "tooltip": "roll off (default): the plate goes in through ACES Output - sRGB and the result comes back through its inverse, so highlights are compressed instead of cut. Highlights come back approximate, saturated colours shift, deep shadows are crushed, and new near-white pixels come back hot (display 0.98 = about 7, 1.0 = about 16). clip: values above 1 reach the model as 1 (colorimetric), shadows stay open."
+    },
+    {
+      "name": "advanced",
+      "label": "advanced",
+      "type": "group"
+    },
+    {
+      "name": "negative_prompt",
+      "label": "negative prompt",
+      "type": "multiline",
+      "default": "",
+      "node": "9008",
+      "input": "value",
+      "tooltip": "Used as written."
+    },
+    {
+      "name": "lora_strength",
+      "label": "LoRA strength",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "node": "5407:5607",
+      "input": "strength_model",
+      "tooltip": "Strength of the In/Outpainting IC-LoRA."
+    },
+    {
+      "name": "canvas_width",
+      "label": "max working canvas width",
+      "type": "int",
+      "default": 1920,
+      "node": "9009",
+      "input": "value",
+      "tooltip": "Largest stage-2 canvas width (multiple of 64). Plate + extensions are fitted inside width x height. Bigger = sharper new area, more VRAM and time; the upstream workflow uses 1920x1088."
+    },
+    {
+      "name": "canvas_height",
+      "label": "max working canvas height",
+      "type": "int",
+      "default": 1088,
+      "node": "9010",
+      "input": "value",
+      "tooltip": "Largest stage-2 canvas height (multiple of 64)."
+    },
+    {
+      "name": "dilation_stage1",
+      "label": "blend dilation stage 1",
+      "type": "int",
+      "default": 5,
+      "min": 0,
+      "max": 15,
+      "node": "9005:5266",
+      "input": "mask_low_res_dilation",
+      "tooltip": "How far the generated area is grown into the plate before blending, in steps of 1/64 of the canvas long side. Lower keeps more of the plate's edge; too low can leave a visible seam or green traces."
+    },
+    {
+      "name": "dilation_stage2",
+      "label": "blend dilation stage 2",
+      "type": "int",
+      "default": 6,
+      "min": 0,
+      "max": 15,
+      "node": "9006:5226",
+      "input": "mask_low_res_dilation",
+      "tooltip": "The final blend with the plate, same units as stage 1 (6 = about 180 px at 1920 wide)."
+    }
+  ],
+  "enhancer": {
+    "after": "refine_prompt",
+    "output_node": "5429",
+    "nodes": ["5408:5608", "5408:5406"],
+    "force": [
+      {"node": "5408:5610", "input": "switch", "value": true}
+    ]
+  }
+}

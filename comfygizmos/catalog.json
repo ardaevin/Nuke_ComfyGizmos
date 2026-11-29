@@ -68,6 +68,13 @@
    "size": 995778752,
    "gated": true
   },
+  "ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting/resolve/main/ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors",
+   "page": "https://huggingface.co/Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting",
+   "size": 1308778338,
+   "gated": true
+  },
   "ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors": {
    "folder": "loras",
    "url": "https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen/resolve/main/ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors",
@@ -381,9 +388,13 @@
    "nodes": [
     "GemmaAPITextEncode",
     "LTXAddVideoICLoRAGuide",
+    "LTXAddVideoICLoRAGuideAdvanced",
     "LTXICLoRALoaderModelOnly",
     "LTXVGetTilingSizes",
     "LTXVHDRDecodePostprocess",
+    "LTXVImgToVideoConditionOnly",
+    "LTXVInpaintPreprocess",
+    "LTXVLaplacianPyramidBlend",
     "LTXVLoadConditioning",
     "LTXVSDRToHDRWorkingSpace",
     "LTXVSetAudioRefTokens",
@@ -438,7 +449,9 @@
     "LTXPlateRestore",
     "PlateAspectPad",
     "PlateAspectPadGeminiPro",
-    "VeoVideoFrames"
+    "VeoVideoFrames",
+    "LTXOutpaintCanvas",
+    "LTXOutpaintRestore"
    ]
   },
   "audio_fallback": {
@@ -457,7 +470,8 @@
     "ltx_hdr_tiled",
     "ltx_i2v_hdr",
     "ltx_refine",
-    "ltx_layout"
+    "ltx_layout",
+    "ltx_outpaint"
    ]
   },
   {

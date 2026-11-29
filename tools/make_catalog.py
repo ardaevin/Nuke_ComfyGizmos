@@ -41,6 +41,8 @@ SOURCES = {
     "ltx-2.5-audio-vae-bf16.safetensors": ("vae", LTX, "vae/ltx-2.5-audio-vae-bf16.safetensors"),
     "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors":
         ("latent_upscale_models", LTX, "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"),
+    "ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors":   # LTX-2.3 LoRA, used on the 2.5 base by Lightricks' own workflow
+        ("loras", "Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting", "ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors"),
     "ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors":
         ("loras", "Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen", "ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors"),
     "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors":
@@ -137,8 +139,9 @@ NO_FP4 = {
 PACKS = {
     "ComfyUI-OCIO": {"url": "https://github.com/SlavaSexton/ComfyUI-OCIO", "nodes": ["OCIORead", "OCIOWrite"]},
     "ComfyUI-LTXVideo": {"url": "https://github.com/Lightricks/ComfyUI-LTXVideo", "nodes": [
-        "GemmaAPITextEncode", "LTXAddVideoICLoRAGuide", "LTXICLoRALoaderModelOnly", "LTXVGetTilingSizes",
-        "LTXVHDRDecodePostprocess", "LTXVLoadConditioning", "LTXVSDRToHDRWorkingSpace", "LTXVSetAudioRefTokens",
+        "GemmaAPITextEncode", "LTXAddVideoICLoRAGuide", "LTXAddVideoICLoRAGuideAdvanced", "LTXICLoRALoaderModelOnly",
+        "LTXVGetTilingSizes", "LTXVHDRDecodePostprocess", "LTXVImgToVideoConditionOnly", "LTXVInpaintPreprocess",
+        "LTXVLaplacianPyramidBlend", "LTXVLoadConditioning", "LTXVSDRToHDRWorkingSpace", "LTXVSetAudioRefTokens",
         "LTXVTiledFusionSampler", "LTXVVAEForceFloat32"]},
     "ComfyUI-Video-Depth-Anything": {"url": "https://github.com/yuvraj108c/ComfyUI-Video-Depth-Anything", "nodes": [
         "LoadVideoDepthAnythingModel", "VideoDepthAnythingOutput", "VideoDepthAnythingProcess"]},
@@ -153,13 +156,15 @@ PACKS = {
                                "nodes": ["DSINE-NormalMapPreprocessor"],
                                "pip": ["timm"]},                  # DSINE imports timm; not in requirements.txt
     "ltx_plate_tools": {"bundled": True, "nodes": ["LTXPlatePrep", "LTXPlateRestore", "PlateAspectPad",
-                                                     "PlateAspectPadGeminiPro", "VeoVideoFrames"]},
+                                                     "PlateAspectPadGeminiPro", "VeoVideoFrames", "LTXOutpaintCanvas",
+                                                     "LTXOutpaintRestore"]},
     "audio_fallback": {"bundled": True, "nodes": ["AudioOrSilence"]},
 }
 
 # Installer checklist groups, in order. A workflow not listed here goes under "Other".
 FAMILIES = [
-    ("LTX-2.5", ["ltx_alpha", "ltx_hdr", "ltx_hdr_tiled", "ltx_i2v_hdr", "ltx_refine", "ltx_layout"]),
+    ("LTX-2.5", ["ltx_alpha", "ltx_hdr", "ltx_hdr_tiled", "ltx_i2v_hdr", "ltx_refine", "ltx_layout",
+             "ltx_outpaint"]),
     ("Qwen-Image 2.1", ["qwen_edit", "qwen_edit_turbo", "qwen_t2i", "qwen_t2i_turbo", "qwen_outpaint",
                         "qwen_bg_removal", "qwen_light_blend", "qwen_outfit_swap"]),
     ("MiniMax H3", ["minimax_h3_i2v", "fasth3_i2v", "minimax_h3_r2v", "minimax_h3_vfx_edit"]),

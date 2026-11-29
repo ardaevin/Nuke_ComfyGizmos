@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import socket
 import ssl
 import struct
@@ -123,14 +124,66 @@ def status(host, prompt_id):
     return ("running", None) if entry else ("missing", None)
 
 
-class NodeWatcher(threading.Thread):
-    """Which node of a job ComfyUI is executing right now (.current), from its websocket. Submit the job with this
-    .client_id - ComfyUI tells only that client. Purely informative: if the socket fails, .current stays None."""
+def stage_label(node):
+    """What a graph node does, for the status line."""
+    cls = node.get("class_type", "")
+    if "Sampler" in cls and not cls.endswith("Select"):
+        return "sampling"
+    if "Decode" in cls:
+        return "decoding"
+    if "Loader" in cls:
+        return "loading models"
+    title = (node.get("_meta") or {}).get("title") or ""
+    return title.encode("ascii", "ignore").decode("ascii").strip() or cls        # titles can have emoji in them
 
-    def __init__(self, host):
+
+def _output_files(pattern, first, last):
+    """[(size, mtime)] of the sequence's files on disk for frames first-last. pattern: 'dir/name.%04d.exr'."""
+    head, frame, tail = re.split(r"(%0\d+d)", os.path.basename(pattern))
+    name = re.compile(re.escape(head) + r"(\d+)" + re.escape(tail) + "$", re.I)
+    out = []
+    with os.scandir(os.path.dirname(pattern)) as entries:
+        for e in entries:
+            m = name.match(e.name)
+            if m and first <= int(m.group(1)) <= last:
+                st = e.stat()
+                out.append((st.st_size, st.st_mtime))
+    return out
+
+
+def newest_output(pattern, first, last):
+    """Time stamp of the newest file an earlier render left there (0 = none): what is newer is this job's. From the
+    files themselves, so a file server's clock doesn't matter. None if it can't be read."""
+    try:
+        return max([t for _, t in _output_files(pattern, first, last)] or [0])
+    except FileNotFoundError:
+        return 0                                            # no outputs folder yet
+    except (OSError, ValueError):
+        return None
+
+
+def written_frames(pattern, first, last, newer_than):
+    """How many of the sequence's frames this job has written so far, or None if that can't be read."""
+    try:
+        return sum(1 for size, t in _output_files(pattern, first, last) if size and t > newer_than)
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError):
+        return None
+
+
+class NodeWatcher(threading.Thread):
+    """Which node of a job ComfyUI is executing right now (.current) and how far it is (.progress, (value, max) or
+    None), from its websocket. Submit the job with this .client_id - ComfyUI tells only that client - then set
+    .prompt_id. Pass the client_id of a job already sent to watch it again. Purely informative: if the socket
+    fails, both are None."""
+
+    def __init__(self, host, client_id=None):
         super(NodeWatcher, self).__init__(daemon=True)
-        self.client_id = "comfygizmos-" + uuid.uuid4().hex[:12]
+        self.client_id = client_id or "comfygizmos-" + uuid.uuid4().hex[:12]
+        self.prompt_id = None
         self.current = None
+        self.progress = None
         self._stopped = False
         self._buf = b""
         self._sock = None
@@ -196,11 +249,16 @@ class NodeWatcher(threading.Thread):
                     self._sock.sendall(bytes([0x8A, 0x80 | size, 0, 0, 0, 0]) + payload)
                 elif opcode == 1:                           # text; binary frames are previews
                     msg = json.loads(payload.decode("utf-8"))
+                    data = msg.get("data") or {}
                     if msg.get("type") == "executing":
-                        self.current = (msg.get("data") or {}).get("node")
-        except (OSError, ValueError, struct.error):
+                        self.progress = None
+                        self.current = data.get("node")
+                    elif msg.get("type") == "progress" and data.get("prompt_id") == self.prompt_id:
+                        self.progress = (int(data.get("value") or 0), int(data.get("max") or 0))
+        except (OSError, ValueError, TypeError, AttributeError, struct.error):
             pass
         finally:
+            self.current = self.progress = None             # no longer known: don't keep showing the last step
             self._close()
 
     def stop(self):

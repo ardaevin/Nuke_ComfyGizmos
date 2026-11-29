@@ -27,6 +27,7 @@ DEFAULT_PREFS = {
 MOVIE_EXT = {"mov", "mp4", "m4v", "avi", "mkv", "webm", "mxf"}
 FRAME_TOKEN = re.compile(r"%0?\d*d|#+|@+")
 POLL_SECONDS = 2.0
+WRITE_CHECK_SECONDS = 4.0      # how often the frames written so far are counted
 MAX_PATH = 259             # longest file path Nuke can open on Windows (no long-path support)
 NO_CONTACT_SECONDS = 300   # keep trying this long when ComfyUI doesn't answer (it can be too busy to reply)
 # Output root knob text that stands for the evaluated project directory.
@@ -1111,7 +1112,8 @@ def _extend_amounts(group):
 
 
 def _apply_extend(prompt, wf, group):
-    """Manifest 'extend_area' {node}: pad the plate by the box. Returns (status note, 'left bottom' offset)."""
+    """Manifest 'extend_area' {node, prefix}: pad the plate by the box (inputs <prefix>left/right/top/bottom).
+    Returns (status note, 'left bottom' offset)."""
     spec = wf.get("extend_area")
     if not spec:
         return "", ""
@@ -1119,7 +1121,9 @@ def _apply_extend(prompt, wf, group):
     if not (left or right or top or bottom):
         raise _Abort("nothing to extend - pick an 'aspect', or with the panel open drag the 'extend area' box "
                      "outside the plate in the viewer")
-    prompt[spec["node"]]["inputs"].update({"left": left, "right": right, "top": top, "bottom": bottom})
+    pre = spec.get("prefix", "")
+    prompt[spec["node"]]["inputs"].update({pre + "left": left, pre + "right": right, pre + "top": top,
+                                           pre + "bottom": bottom})
     return "extend L{} R{} T{} B{}".format(left, right, top, bottom), "{} {}".format(left, bottom)
 
 
@@ -1403,21 +1407,23 @@ def _prepare(group, mode="render"):
         raise _Abort("")
 
     refining = enh and "wf_" + enh["after"] in group.knobs() and group["wf_" + enh["after"]].value()
-    watcher = client.NodeWatcher(host) if refining and enh.get("nodes") else None  # to tell refining from rendering
+    newest = client.newest_output(result, out_first, out_last)   # to tell this job's files from an earlier render's
+    watcher = client.NodeWatcher(host)                           # which step it is at, for the status line
     try:
-        prompt_id = client.submit(host, prompt, client_id=watcher.client_id if watcher else None)
+        prompt_id = client.submit(host, prompt, client_id=watcher.client_id)
     except Exception:
-        if watcher:
-            watcher.stop()
+        watcher.stop()
         raise
+    watcher.prompt_id = prompt_id
     _after_submit_seed(group, notes)
     job = {"group": group.fullName(), "host": host, "prompt_id": prompt_id, "result": result,
            "first": out_first, "last": out_last, "colorspace": "raw" if out_raw else out_cs,
            "started": time.time(), "notes": "; ".join(notes), "crop": crop, "offset": extend_offset}
     if refining:
         job["enhancer_node"] = enh["output_node"]           # show what the enhancer made of the prompt
-    if watcher:
-        job["watcher"], job["refine_nodes"] = watcher, enh["nodes"]
+    job.update({"watcher": watcher, "client_id": watcher.client_id, "write_node": wf["write"]["node"],
+                "newest_before": newest, "refine_nodes": enh.get("nodes", []) if refining else [],
+                "stages": {nid: client.stage_label(n) for nid, n in prompt.items()}})
     _jobs[group.fullName()] = job
     _save_job(group, job)
     group["cg_prompt_id"].setValue(prompt_id)
@@ -1995,7 +2001,7 @@ def _save_job(group, job):
         knob = nuke.String_Knob("cg_job", "cg_job", "")
         knob.setFlag(nuke.INVISIBLE)
         group.addKnob(knob)
-    group["cg_job"].setValue(json.dumps({k: v for k, v in job.items() if k != "watcher"}))
+    group["cg_job"].setValue(json.dumps({k: v for k, v in job.items() if k not in ("watcher", "written")}))
 
 
 def resume_jobs():
@@ -2013,7 +2019,7 @@ def resume_jobs():
         job = None
         if "cg_job" in knobs and n["cg_job"].value():
             try:
-                job = json.loads(n["cg_job"].value())
+                job = json.loads(_knob_value(n["cg_job"]))   # as stored: value() may run its [ ] through TCL
             except ValueError:
                 job = None
         pid = n["cg_prompt_id"].value()
@@ -2055,6 +2061,9 @@ def _resume(job, wf):
         _jobs.pop(job["group"], None)
         nuke.executeInMainThread(_finish, (job, str(e)))
         return
+    if job.get("client_id"):
+        job["watcher"] = client.NodeWatcher(job["host"], job["client_id"])
+        job["watcher"].prompt_id = job["prompt_id"]
     _poll(job)
 
 
@@ -2100,12 +2109,12 @@ def _poll(job, in_main=False):
                 ui(_status_by_name, job, "queued (position {}) {}s".format(info, elapsed))
             elif state == "running":
                 watcher = job.get("watcher")
-                if job.get("kind") == "enhance" or (watcher and watcher.current in job["refine_nodes"]):
+                if job.get("kind") == "enhance" or (watcher and watcher.current in job.get("refine_nodes", [])):
                     ui(_state_by_name, job, "refining")
                     ui(_status_by_name, job, "refining prompt... {}s".format(elapsed))
                 else:
                     ui(_state_by_name, job, "rendering")
-                    ui(_status_by_name, job, "rendering in ComfyUI... {}s".format(elapsed))
+                    ui(_status_by_name, job, "{}... {}s".format(_stage_text(job, watcher), elapsed))
             elif state == "done":
                 ui(_finish, job, None, info)
                 return
@@ -2117,6 +2126,52 @@ def _poll(job, in_main=False):
         if job.get("watcher"):
             job["watcher"].stop()
         _jobs.pop(job["group"], None)
+
+
+def _stage_text(job, watcher):
+    """What a running job is doing: loading, sampling step, decoding, writing (with the frames on disk so far)."""
+    current, progress = (watcher.current, watcher.progress) if watcher else (None, None)
+    if current and current == job.get("write_node"):
+        return _writing_text(job)
+    if not current:                                       # no live messages: the files still show the writing
+        return _writing_text(job, started_only=True) or "rendering in ComfyUI"
+    stages = job.get("stages", {})
+    label = stages.get(current) or stages.get(current.split(".")[0])      # '12.0.3' = a node made by node 12
+    if not label:
+        return "rendering in ComfyUI"
+    if len(label) > 50:
+        label = label[:49] + "..."
+    if progress and progress[1] > 1:
+        return "rendering in ComfyUI: {} {}/{}".format(label, *progress)
+    return "rendering in ComfyUI: " + label
+
+
+def _writing_text(job, started_only=False):
+    """Status while OCIO Write runs. started_only: None until a frame is on disk. The folder (often a network
+    drive) is read every WRITE_CHECK_SECONDS at most."""
+    total = int(job.get("last", 0)) - int(job.get("first", 0)) + 1
+    newest = job.get("newest_before")
+    if newest is None or not job.get("result"):
+        return None if started_only else "model done, writing the EXRs"
+    now, check = time.time(), job.setdefault("written", {"time": 0, "frames": None, "start": None})
+    if now - check["time"] >= WRITE_CHECK_SECONDS:
+        check["time"] = now
+        check["frames"] = client.written_frames(job["result"], job["first"], job["last"], newest)
+        if check["frames"] and not check["start"]:
+            check["start"] = (now, check["frames"])
+    n = check["frames"]
+    if started_only and not n:
+        return None
+    if n is None or total == 1:
+        return "model done, writing the EXR" + ("s" if total > 1 else "")
+    text = "model done, writing EXRs: {}/{} frames".format(n, total)
+    if check["start"] and n < total:
+        spent, done = check["time"] - check["start"][0], n - check["start"][1]
+        if spent >= 10 and done > 0:
+            left = int((total - n) * spent / done)
+            text += ", about {} left".format("{} min".format(int(round(left / 60.0))) if left >= 90
+                                             else "{}s".format(left))
+    return text
 
 
 def _no_contact_text(job, waited):

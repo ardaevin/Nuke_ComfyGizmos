@@ -11,6 +11,8 @@ Plate Aspect Pad : for models with a fixed aspect-ratio list (Gemini / Nano Bana
                 ratio to the model, so Plate Restore crops the pad off instead of stretching.
                 The "- Gemini Pro" variant uses Gemini 3 Pro Image's (Nano Banana Pro) shorter list.
 Veo Video Frames : every frame of a Veo clip (VEO_VIDEO paths) as an IMAGE batch, for OCIO Write.
+Outpaint Canvas / Restore : plate + extensions (plate pixels) -> a /64 working canvas and its mask, and back to
+                the extended frame at plate scale with the plate area exactly at (extend_left, extend_top).
 
 web/plate_path_tokens.js : {plate_dir} / {plate_name} placeholders for OCIO Write's
                 output_folder / filename, filled from the upstream OCIO Read at queue time.
@@ -212,14 +214,133 @@ class VeoVideoFrames:
         return (torch.from_numpy(np.stack(frames)).float() / 255.0, fps)
 
 
+class LTXOutpaintCanvas:
+    """Plate -> outpaint canvas for the LTX in/outpainting IC-LoRA. The plate keeps its aspect and is scaled (up or
+    down) so plate + extensions fit max_width x max_height; the canvas is rounded up to multiples of 64 (the extra
+    goes to the extended sides and is cropped off again by Outpaint Restore). mask = 1 where the model generates."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        ext = {"default": 0, "min": 0, "max": 16384, "step": 1}
+        return {
+            "required": {
+                "images": ("IMAGE",),
+                "extend_left": ("INT", dict(ext, default=240, tooltip="Plate pixels to add on the left.")),
+                "extend_right": ("INT", dict(ext, default=240, tooltip="Plate pixels to add on the right.")),
+                "extend_top": ("INT", dict(ext, tooltip="Plate pixels to add at the top.")),
+                "extend_bottom": ("INT", dict(ext, tooltip="Plate pixels to add at the bottom.")),
+                "max_width": ("INT", {"default": 1920, "min": 128, "max": 8192, "step": 64,
+                                      "tooltip": "Largest working canvas (stage 2). The upstream workflow uses 1920x1088."}),
+                "max_height": ("INT", {"default": 1088, "min": 128, "max": 8192, "step": 64}),
+                "max_frames": ("INT", {"default": 241, "min": 1, "max": 100000,
+                                       "tooltip": "Refuse longer ranges: split the shot."}),
+            },
+        }
+
+    RETURN_TYPES = ("IMAGE", "MASK", "LTX_OUTPAINT_GEOM", "INT", "INT", "STRING")
+    RETURN_NAMES = ("images", "mask", "geometry", "width", "height", "info")
+    FUNCTION = "run"
+    CATEGORY = "image/LTX plate"
+
+    @staticmethod
+    def _split(extra, a, b):
+        """Where the rounding extra goes: to the extended side(s), centred if both or neither."""
+        if a and not b:
+            return extra, 0
+        if b and not a:
+            return 0, extra
+        return extra // 2, extra - extra // 2
+
+    def run(self, images, extend_left, extend_right, extend_top, extend_bottom, max_width, max_height, max_frames):
+        n, h0, w0 = images.shape[0], images.shape[1], images.shape[2]
+        if n > max_frames:
+            raise ValueError(f"Outpaint Canvas: {n} frames is over the {max_frames}-frame limit. "
+                             f"Set a shorter start/end range and run the shot in parts.")
+        l, r, t, b = extend_left, extend_right, extend_top, extend_bottom
+        if not (l or r or t or b):
+            raise ValueError("Outpaint Canvas: set at least one extend_* value (plate pixels to add).")
+        mw, mh = max_width // 64 * 64, max_height // 64 * 64
+        tw, th = w0 + l + r, h0 + t + b
+        s = min(mw / tw, mh / th)
+        while True:
+            pw, ph = max(2, int(round(w0 * s))), max(2, int(round(h0 * s)))
+            L, R, T, B = (int(round(v * s)) for v in (l, r, t, b))
+            need_w, need_h = L + pw + R, T + ph + B
+            cw, ch = -(-need_w // 64) * 64, -(-need_h // 64) * 64
+            if cw <= mw and ch <= mh:
+                break
+            s *= 0.995
+        ex_l, _ = self._split(cw - need_w, l, r)
+        ex_t, _ = self._split(ch - need_h, t, b)
+        x0, y0 = ex_l + L, ex_t + T
+        canvas = torch.full((n, ch, cw, 3), 0.5, dtype=images.dtype)
+        canvas[:, y0:y0 + ph, x0:x0 + pw] = _resize(images[..., :3], pw, ph)
+        mask = torch.ones((n, ch, cw), dtype=torch.float32)
+        mask[:, y0:y0 + ph, x0:x0 + pw] = 0.0
+        pf = (1 - n) % 8                       # LTX wants 8n+1 frames: hold the last one
+        if pf:
+            canvas = torch.cat([canvas, canvas[-1:].repeat(pf, 1, 1, 1)], 0)
+            mask = torch.cat([mask, mask[-1:].repeat(pf, 1, 1)], 0)
+        geom = {"orig_frames": n, "plate_w": w0, "plate_h": h0, "l": l, "t": t, "out_w": tw, "out_h": th,
+                "x0": x0, "y0": y0, "sx": pw / w0, "sy": ph / h0, "cw": cw, "ch": ch}
+        info = (f"plate {w0}x{h0} {n}f + L{l} R{r} T{t} B{b} -> {tw}x{th}; canvas {cw}x{ch} "
+                f"(plate {pw}x{ph} at {x0},{y0}, scale {s:.3f}), {n + pf}f (8n+1)")
+        print(f"[LTX Outpaint Canvas] {info}")
+        return (canvas, mask, geom, cw, ch, info)
+
+
+class LTXOutpaintRestore:
+    """Outpaint canvas -> the extended frame in plate pixels: (plate + extensions) in size, the plate area exactly
+    where the plate is (left/top offset = extend_left/extend_top), pad frames dropped."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"images": ("IMAGE",), "geometry": ("LTX_OUTPAINT_GEOM",)}}
+
+    RETURN_TYPES = ("IMAGE", "MASK", "STRING")
+    RETURN_NAMES = ("images", "plate_area", "info")
+    FUNCTION = "run"
+    CATEGORY = "image/LTX plate"
+
+    def run(self, images, geometry):
+        import comfy.model_management
+        g = geometry
+        x = images[:g["orig_frames"], ..., :3]
+        ow, oh = g["out_w"], g["out_h"]
+        # output pixel centre (X+0.5) -> canvas position, pixel-edge convention, normalised for grid_sample
+        u = g["x0"] + (torch.arange(ow, dtype=torch.float32) + 0.5 - g["l"]) * g["sx"]
+        v = g["y0"] + (torch.arange(oh, dtype=torch.float32) + 0.5 - g["t"]) * g["sy"]
+        gx, gy = 2.0 * u / g["cw"] - 1.0, 2.0 * v / g["ch"] - 1.0
+        grid = torch.stack(torch.meshgrid(gy, gx, indexing="ij")[::-1], -1).unsqueeze(0)  # 1,H,W,(x,y)
+        shrink = g["sx"] > 1.01 or g["sy"] > 1.01  # plate was enlarged into the canvas: prefilter going back down
+        dev = comfy.model_management.get_torch_device()
+        out = []
+        for i in range(0, x.shape[0], 8):
+            c = x[i:i + 8].to(dev).movedim(-1, 1).float()
+            if shrink:  # normalised coordinates don't depend on the canvas resolution
+                c = F.interpolate(c, size=(max(2, round(g["ch"] / g["sy"])), max(2, round(g["cw"] / g["sx"]))),
+                                  mode="bicubic", align_corners=False, antialias=True)
+            o = F.grid_sample(c, grid.to(dev).expand(c.shape[0], -1, -1, -1), mode="bicubic",
+                              padding_mode="border", align_corners=False)
+            out.append(o.clamp(0.0, 1.0).movedim(1, -1).cpu())
+        out = torch.cat(out, 0).to(images.dtype)
+        area = torch.zeros((out.shape[0], oh, ow), dtype=torch.float32)
+        area[:, g["t"]:g["t"] + g["plate_h"], g["l"]:g["l"] + g["plate_w"]] = 1.0
+        info = f"{out.shape[0]}f {ow}x{oh}, plate {g['plate_w']}x{g['plate_h']} at x={g['l']} y={g['t']} (from top-left)"
+        return (out, area, info)
+
+
 NODE_CLASS_MAPPINGS = {"LTXPlatePrep": LTXPlatePrep, "LTXPlateRestore": LTXPlateRestore,
                        "PlateAspectPad": PlateAspectPad, "PlateAspectPadGeminiPro": PlateAspectPadGeminiPro,
-                       "VeoVideoFrames": VeoVideoFrames}
+                       "VeoVideoFrames": VeoVideoFrames,
+                       "LTXOutpaintCanvas": LTXOutpaintCanvas, "LTXOutpaintRestore": LTXOutpaintRestore}
 NODE_DISPLAY_NAME_MAPPINGS = {"LTXPlatePrep": "LTX Plate Prep (local)",
                               "LTXPlateRestore": "LTX Plate Restore (local)",
                               "PlateAspectPad": "Plate Aspect Pad (local)",
                               "PlateAspectPadGeminiPro": "Plate Aspect Pad - Gemini Pro (local)",
-                              "VeoVideoFrames": "Veo Video Frames (local)"}
+                              "VeoVideoFrames": "Veo Video Frames (local)",
+                              "LTXOutpaintCanvas": "LTX Outpaint Canvas (local)",
+                              "LTXOutpaintRestore": "LTX Outpaint Restore (local)"}
 
 WEB_DIRECTORY = "./web"
 

@@ -51,6 +51,7 @@ Nano Banana 2 and Pro and MiniMax H3 Image also do text to image: see above.
 | **LTX 2.5 I2V HDR** | A new HDR clip from one HDR frame (LTX-2.5 Native HDR, two stages) | from one frame | ACES2065-1 |
 | **LTX Refine** | Re-renders a frame range at a bigger output size, with new detail (LTX-2.5 Tiled Fusion + Refine Details IC-LoRA) | range, up to 241 | ACES2065-1, the size you pick |
 | **LTX Layout to Render** | Turns a clay or playblast layout clip into a finished shot, following its camera and movement, with the look from an art-directed first frame and optional mid and last frames (LTX-2.5 Layout to Render IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the layout's size |
+| **LTX Outpaint** | Extends a clip beyond its frame to a box you drag in the viewer, or to a 16:9 / 9:16 / 1:1 preset (LTX-2.5 In/Outpainting IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the bigger canvas in plate pixels |
 
 **Mattes, HDR and data passes**
 
@@ -115,7 +116,7 @@ Download size per family, everything ticked:
 
 | Family | Full | Medium |
 |---|---|---|
-| LTX-2.5 | 87 GB | 50 GB |
+| LTX-2.5 | 88 GB | 51 GB |
 | Qwen-Image 2.1 | 44 GB | 36 GB |
 | MiniMax H3 | 88 GB | 78 GB (90 GB on cards older than RTX 50) |
 | MiniMax H3 Image | 55 GB (16 GB of it shared with MiniMax H3) | 37 GB (48 GB on cards older than RTX 50) |
@@ -133,6 +134,7 @@ Per gizmo (the installer works this out for you; the files are the Full ones):
 | LTX 2.5 I2V HDR | ComfyUI-LTXVideo | the LTX-2.5 transformer, VAEs and text encoders above, plus the x2 latent upscaler |
 | LTX Refine | ComfyUI-LTXVideo, `ltx_plate_tools`, `audio_fallback` (this repo) | the LTX-2.5 transformer, VAEs and text encoders above, `loras/ltx-2.5-22b-ic-lora-refine-details-1.0.safetensors` |
 | LTX Layout to Render | ComfyUI-LTXVideo, `ltx_plate_tools` | the LTX-2.5 transformer, VAEs, Gemma encoder and x2 latent upscaler above, `loras/ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors` |
+| LTX Outpaint | ComfyUI-LTXVideo, `ltx_plate_tools` | the LTX-2.5 transformer, VAEs, Gemma encoders and x2 latent upscaler above, `loras/ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors` from [Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting](https://huggingface.co/Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting) |
 | Qwen Image Edit | `ltx_plate_tools` | `diffusion_models/qwen_image_2.1_int8_convrot.safetensors`, `vae/qwen_image_2.1_vae_bf16.safetensors`, `text_encoders/qwen3vl_8b_int8_convrot.safetensors`, `text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors` (prompt enhancer) |
 | Qwen Image Edit (Turbo) | `ltx_plate_tools` | as above, with `diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors` |
 | Qwen Text to Image (+ Turbo) | none beyond ComfyUI-OCIO | the Qwen-Image 2.1 (or Turbo) model, VAE and `qwen3vl_8b` encoder above, with the text-to-image enhancer `text_encoders/qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors` |
@@ -180,8 +182,8 @@ embedding.
 The installer:
 
 - copies this repo's two ComfyUI node packs into `custom_nodes`:
-  `ltx_plate_tools` (Plate Prep and Restore, Plate Aspect Pad and Veo Video
-  Frames) and `audio_fallback` (the silent audio track LTX Refine needs);
+  `ltx_plate_tools` (Plate Prep and Restore, Plate Aspect Pad, Veo Video
+  Frames and Outpaint Canvas and Restore) and `audio_fallback` (the silent audio track LTX Refine needs);
 - clones the other node packs the ticked gizmos need and installs their
   Python requirements with ComfyUI's own Python (uses `git` if you have it,
   else downloads the zip);
@@ -234,8 +236,9 @@ new node. Nodes made as **LTX Upscale** open as LTX Refine.
 Create the node from **Nodes > ComfyUI** (or Tab), fill in **Name** if
 needed, and press **Render in ComfyUI**. With a node selected, the gizmo is
 connected to it and inserted into the pipe below it, like any Nuke node. The
-render runs in the background and **status** reports progress, so Nuke stays
-usable. Each node has a **How to use** tab with notes for that gizmo; you can
+render runs in the background and **status** reports progress (loading
+models, sampling with its step count, decoding, then the EXR frames written so
+far), so Nuke stays usable. Each node has a **How to use** tab with notes for that gizmo; you can
 edit them.
 
 ### Inputs
@@ -259,7 +262,7 @@ file name is used. With no input, an empty Name becomes `Prompt`. Gemini 3.1
 Pro starts with Name `Chat`, so it can run without anything typed.
 
 The gizmo part of the name is fixed per gizmo: `LTXAlpha`, `LTXHDR`,
-`LTXHDRTiled`, `LTXI2VHDR`, `LTXRefine`, `QwenEdit`, `QwenEditTurbo`,
+`LTXHDRTiled`, `LTXI2VHDR`, `LTXRefine`, `LTXRender`, `LTXOutpaint`, `QwenEdit`, `QwenEditTurbo`,
 `QwenT2I`, `QwenT2ITurbo`, `QwenOutpaint`, `QwenBGRemove`, `QwenLightBlend`,
 `QwenOutfit`, `Flux3Klein`, `Flux3KleinDistilled`, `NanoBanana2`,
 `NanoBananaPro`, `MiniMaxH3`, `FastH3`, `H3Ref`, `H3VFXEdit`, `H3Image`,
@@ -378,8 +381,8 @@ Either way, comp the result back over the plate only where it changed.
   - Single-frame results come in as a still of the actual file, so they show
     on every frame.
   - LTX Alpha Gen adds a Crop and a red-to-alpha Shuffle (see below), DSINE
-    Normals and NormalCrafter add their -1..1 decode, and Qwen Outpaint adds a Transform that
-    lines the bigger canvas up with the plate.
+    Normals and NormalCrafter add their -1..1 decode, and Qwen Outpaint and LTX Outpaint add
+    a Transform that lines the bigger canvas up with the plate.
   - The node's own Read skips Nuke's file localization, so re-rendering a
     version always shows the new files.
 
@@ -421,6 +424,19 @@ Either way, comp the result back over the plate only where it changed.
   scales it back to the layout's size. The mid and last frames use LTX's
   keyframe guide in both stages; Lightricks doesn't publish a ComfyUI recipe
   for them.
+- **LTX Outpaint**:
+  - The **extend area** box and **aspect** menu work as on Qwen Outpaint; the
+    new area is generated for every frame of the range.
+  - **prompt** is optional: describe the shot as a normal video prompt (the
+    scene, not the edit). Empty, the model continues what it sees.
+    **refine prompt** has the local Gemma enhancer rewrite it first; it doesn't
+    see the plate, so leave it off with an empty prompt.
+  - The plate plus extensions is fitted into a 1920x1088 working canvas
+    (advanced: **max working canvas**) and scaled back to plate pixels, so the
+    new area is softer than the plate (about 0.44x for a 4K plate).
+  - The blend also regenerates the plate next to the new area (about 150-180 px
+    at 1920 wide, see advanced: **blend dilation**) and shifts the whole frame
+    slightly: Merge the original plate back over its area. No audio.
 - **Qwen Image Edit / Turbo**:
   - **prompt** is the edit instruction. The plate is `<image1>`; the refs are
     `<image2>`-`<image4>`.
@@ -612,8 +628,10 @@ Full models are used:
    - optional `boxes` ({`node`, `count`, `after`}): area boxes for a Create
      Bounding Boxes node, as on the Flux gizmos.
    - optional `crop` ({`default`}): the source crop, as on LTX Alpha Gen.
-   - optional `extend_area` ({`node`}): pads the plate out to a `bbox` knob
-     named `extend_area`, as on Qwen Outpaint.
+   - optional `extend_area` ({`node`, optional `prefix`}): pads the plate out
+     to a `bbox` knob named `extend_area`, as on Qwen Outpaint. The box is sent
+     as the node's `left` / `right` / `top` / `bottom` inputs, with `prefix`
+     in front (`extend_` on LTX Outpaint).
    - optional `no_input` (the gizmo has no input), or `no_plate`
      ({`remove`, `unlink`, `set`, `write_images`}): the graph changes that
      turn it into text to image when no plate is connected, as on Nano Banana.
@@ -643,6 +661,6 @@ because Nuke reads bare numbers as a frame range.
 - `nuke_test.py`, `nuke_test_workflow.py`, `nuke_test_qwen.py`,
   `nuke_test_normals.py`: end-to-end per gizmo. The gizmos added since
   (text to image, Outpaint, the video gizmos, MiniMax H3 Image, NormalCrafter,
-  VDA Depth, LTX Refine, LTX Layout to Render and I2V HDR) have no tests yet, and the Google gizmos have none because every run
+  VDA Depth, LTX Refine, LTX Layout to Render, LTX Outpaint and I2V HDR) have no tests yet, and the Google gizmos have none because every run
   is a paid API call.
 - `test_colorspace.py`: colorspace name matching against the live ComfyUI.
