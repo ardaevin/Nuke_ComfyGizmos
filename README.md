@@ -51,7 +51,7 @@ Nano Banana 2 and Pro and MiniMax H3 Image also do text to image: see above.
 | **LTX 2.5 I2V HDR** | A new HDR clip from one HDR frame (LTX-2.5 Native HDR, two stages) | from one frame | ACES2065-1 |
 | **LTX Refine** | Re-renders a frame range at a bigger output size, with new detail (LTX-2.5 Tiled Fusion + Refine Details IC-LoRA) | range, up to 241 | ACES2065-1, the size you pick |
 | **LTX Layout to Render** | Turns a clay or playblast layout clip into a finished shot, following its camera and movement, with the look from an art-directed first frame and optional mid and last frames (LTX-2.5 Layout to Render IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the layout's size |
-| **LTX Outpaint** | Extends a clip beyond its frame to a box you drag in the viewer, or to a 16:9 / 9:16 / 1:1 preset (LTX-2.5 In/Outpainting IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the bigger canvas in plate pixels |
+| **LTX Outpaint** | Extends a clip beyond its frame to a box you drag in the viewer, or to a 16:9 / 9:16 / 1:1 preset (LTX-2.5 In/Outpainting IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the bigger canvas in plate pixels (Bring in output: just the Read) |
 
 **Mattes, HDR and data passes**
 
@@ -381,8 +381,9 @@ Either way, comp the result back over the plate only where it changed.
   - Single-frame results come in as a still of the actual file, so they show
     on every frame.
   - LTX Alpha Gen adds a Crop and a red-to-alpha Shuffle (see below), DSINE
-    Normals and NormalCrafter add their -1..1 decode, and Qwen Outpaint and LTX Outpaint add
-    a Transform that lines the bigger canvas up with the plate.
+    Normals and NormalCrafter add their -1..1 decode, and Qwen Outpaint adds a Transform that
+    lines the bigger canvas up with the plate. LTX Outpaint brings in just the
+    Read.
   - The node's own Read skips Nuke's file localization, so re-rendering a
     version always shows the new files.
 
@@ -596,6 +597,53 @@ Full models are used:
 - `"known"`: every workflow there was when the installer ran. Gizmos added
   in a later update are shown, and ticked and marked new in the installer,
   until you untick them.
+
+## Comfy Gizmos Addon (Blender)
+
+The same workflows, driven from a Blender camera. It shares the ComfyUI
+client, workflows, model size and settings file with the gizmos, so set up
+ComfyUI with the installer above first.
+
+| Workflow | What it does | Sends |
+|---|---|---|
+| **Nano Banana Pro** | Turns the camera view into a photograph, or edits it from your prompt. Starts with a "turn this 3D render into a real photograph" prompt | the current frame |
+| **LTX Layout to Render** | Turns a playblast of the camera into a finished shot, with the look from a first still and optional mid and last stills | the frame range, up to 241 |
+
+**Install:** run `python blender/install_blender.py`. It copies the add-on
+into the newest Blender's `scripts/addons`; pass another `scripts/addons`
+folder to install it elsewhere. Then enable **Comfy Gizmos Addon** in
+**Preferences > Add-ons**. Run it again to update. Workflows unticked in the
+installer don't get a panel.
+
+**Preferences:** the ComfyUI address, the output folder (default `//comfy`,
+next to the `.blend`) and the GCP project for Nano Banana Pro (empty = the
+gizmos' `knob_defaults` in `~/.nuke/comfygizmos_prefs.json`, then
+`GOOGLE_CLOUD_PROJECT`).
+
+**Use:** **3D Viewport > Sidebar > ComfyGizmos**, with a camera active. Each
+workflow has its own panel; settings are kept per camera.
+
+- **plate / layout:** **Cycles** renders the frame with your render settings
+  (compositor off), whatever the viewport shows. **Solid** is a quick
+  Solid-shaded viewport grab through the camera, overlays off. LTX Layout
+  defaults to Solid, a playblast of the range; Cycles there renders every
+  frame and Blender waits.
+- **prompt:** shown in the panel; **Edit** opens it in the Text Editor, and
+  the panel follows as you type.
+- **References / Stills:** an image file, or a take of the same camera from
+  the button next to it, e.g. a Nano Banana Pro take as LTX Layout's
+  **first** still.
+- Every render is a new take: `<output folder>/<blend>/<camera>/<workflow>/v###/`
+  with the plate (or layout frames), the result and `take.json`. The shown
+  take is the camera's background image (a sequence for LTX Layout).
+  **Add to compositor** adds it as an Image node, and **Use this take's
+  settings** loads the settings it was made with.
+
+Everything is plain sRGB in and out: the plate is saved through the Standard
+view, and results come back as sRGB PNGs (16-bit for LTX Layout). In a file
+whose working space is ACEScg, the camera background uses a copy of the
+result tagged *sRGB Encoded AP1*, to work around Blender drawing background
+images too dark there; the compositor uses the plain image.
 
 ## Adding a workflow
 

@@ -1,4 +1,4 @@
-"""ComfyGizmos for Blender - ComfyUI workflows driven from the camera view.
+"""Comfy Gizmos Addon (ComfyGizmos for Blender) - ComfyUI workflows driven from the camera view.
 
 3D Viewport > Sidebar > ComfyGizmos. The plate is a viewport render of the active camera at the current
 frame (what you see in the viewport, overlays off, saved as sRGB through the Standard view). The result
@@ -13,7 +13,7 @@ can be takes of the other workflows on the same camera.
 Shares the workflow files and the ComfyUI client with the Nuke gizmos; install.py --blender copies them in."""
 
 bl_info = {
-    "name": "ComfyGizmos",
+    "name": "Comfy Gizmos Addon",
     "author": "ardaevin",
     "version": (0, 1, 0),
     "blender": (4, 2, 0),
