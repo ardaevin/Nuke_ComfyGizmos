@@ -18,7 +18,7 @@ bl_info = {
     "version": (0, 1, 0),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar > ComfyGizmos",
-    "description": "ComfyUI workflows driven from the camera view (Qwen Image Edit, Nano Banana, LTX Layout)",
+    "description": "ComfyUI workflows driven from the camera view (Nano Banana Pro, LTX Layout)",
     "category": "3D View",
 }
 
@@ -37,11 +37,12 @@ from . import graph
 from .shared import client, colorspace, models
 
 WORKFLOW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shared", "workflows")
-# Workflows offered in Blender, and the manifest knobs that mean nothing here (everything is sRGB in and out).
+# Workflows offered in Blender, the manifest knobs that mean nothing here (everything is sRGB in and out), and
+# Blender's own knob defaults (the manifests are the Nuke gizmos').
 BLENDER_WORKFLOWS = {
-    "qwen_edit": {"hide": ["highlights"]},
-    "nano_banana_pro": {"hide": ["highlights", "gcp_project"]},     # GCP project: the add-on preferences
-    "nano_banana2": {"hide": ["highlights", "gcp_project"]},
+    "nano_banana_pro": {"hide": ["highlights", "gcp_project"],      # GCP project: the add-on preferences
+                        "defaults": {"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
+                                               "camera angle and every object\u2019s shape and position."}},
     # clip: sends the frame range. highlights: the layout is display-referred sRGB, there is nothing above 1
     "ltx_layout": {"hide": ["highlights"], "clip": True},
 }
@@ -294,7 +295,10 @@ def _gcp_project(wf_id):
 
 def _settings_class(wf_id, wf):
     ann = {}
+    defaults = BLENDER_WORKFLOWS[wf_id].get("defaults", {})
     for spec, _ in graph.knob_specs(wf, _hide(wf_id)):
+        if spec["name"] in defaults:
+            spec = dict(spec, default=defaults[spec["name"]])
         ann["k_" + spec["name"]] = _prop(spec)
     for spec in _position_specs(wf):
         ann["k_" + spec["name"]] = _prop(spec)
@@ -913,7 +917,7 @@ def _from_take_items(self, context):
 
 
 class CG_OT_ref_from_take(_WFOperator, bpy.types.Operator):
-    """Use a take of this camera (Qwen, Nano Banana ...) as this reference"""
+    """Use a take of this camera (Nano Banana Pro ...) as this reference"""
     bl_idname = "comfygizmos.ref_from_take"
     bl_label = "Reference from a take"
     bl_property = "take"
