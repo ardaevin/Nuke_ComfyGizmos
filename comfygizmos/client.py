@@ -87,11 +87,20 @@ def write_first_path(host, params):
     body = {k: params[k] for k in keys if k in params}
     body["raw_data"] = 1 if body.get("raw_data") else 0
     body["colorspace_in_name"] = 1 if body.get("colorspace_in_name") else 0
+    start = int(body.get("start_number", 1))
+    seq = body.get("container", "sequence") == "sequence"
+    if seq:                     # the route reads start_number 0 as 1 (`or 1`): ask for 1, put the real number back
+        body["start_number"] = 1
     res = _request(host, "/ocio/write_paths", body)
     first = (res or {}).get("first")
     if not first:
         raise ComfyError("ComfyUI-OCIO could not work out the output file name: {}".format(res))
-    return first.replace("\\", "/")
+    first = first.replace("\\", "/")
+    if seq and start != 1:
+        head, dot, ext = first.rpartition(".")
+        if head.endswith(".0001"):
+            first = "{}.{:04d}.{}".format(head[:-len(".0001")], start, ext)   # the Write's own %04d
+    return first
 
 
 def submit(host, prompt, client_id=None):
