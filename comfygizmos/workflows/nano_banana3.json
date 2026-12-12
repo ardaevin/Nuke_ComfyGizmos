@@ -6,7 +6,7 @@
     "Nano Banana 3 on one frame. 'mode' picks what it does:",
     "  edit - change the frame by the prompt (refs = images 2-14). No plate = text to image.",
     "  transparent - an isolated element with real alpha (it draws a new subject; it is not a matte of the plate).",
-    "  layers - the frame split back to front: an opaque clean background (gaps filled in) + transparent layers. List them in 'layers' (e.g. 'car, person'). Bring in output builds FrameHold > Merge over, one per layer; in the node, frame +1, +2 ... show the next layers.",
+    "  layers - the frame split back to front: an opaque clean background (gaps filled in) + transparent layers. List them in 'layers' (e.g. 'car, person'). Bring in output builds one Read > Premult per layer, merged over each other; in the node, frame +1, +2 ... show the next layers.",
     "  mask edit - only the white of the 'mask' arrow is changed (a Roto / any alpha), the rest stays. Works at up to ~2K (bigger plates are scaled down to send - use crop for detail).",
     "  upscale - no prompt; the frame comes back at 2K / 4K / 8K ('image size') and stays that big. Turn crop off.",
     "Pick the frame with 'frame' (Set to current frame) - only that frame is sent.",

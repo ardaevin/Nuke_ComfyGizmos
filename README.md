@@ -27,7 +27,9 @@ All of them are under **Nodes > ComfyUI**.
 | **Flux 3 Klein Edit (Distilled)** | Same, with the faster step-distilled model | single | ACES2065-1 |
 | **Nano Banana 2** | Edits one frame from a text prompt, with up to 5 reference images, or makes a new image when no plate is connected (Gemini 3.1 Flash Image on Google Vertex AI; paid per render) | single | ACES2065-1 |
 | **Nano Banana Pro** | Same, with Gemini 3 Pro Image (costs more per render) | single | ACES2065-1 |
+| **Nano Banana 3** | Edits one frame from a text prompt with up to 13 reference images, or: draws a new element with real alpha, splits the frame into a clean background + transparent layers, edits only inside a mask, or upscales to 2K / 4K / 8K (Gemini Nano Banana 3 on Vertex AI; paid per render) | single | ACES2065-1 + alpha |
 | **MiniMax H3 Image** | Edits one frame from a text prompt, with up to 3 reference images, or makes a new image when no plate is connected | single | ACES2065-1 |
+| **Ideogram 4.6 Edit** | Edits one frame from a text prompt, with up to 3 reference images, and puts back from the plate whatever barely changed (snapback); optional mask of what to always keep. Makes a new image when no plate is connected. Non-commercial licence | single | ACES2065-1 |
 
 **New images**
 
@@ -36,7 +38,7 @@ All of them are under **Nodes > ComfyUI**.
 | **Qwen Text to Image** | A new image from a text prompt; no inputs (Qwen-Image 2.1) | one image | ACES2065-1 |
 | **Qwen Text to Image (Turbo)** | Same, with the fixed 8-step Turbo model | one image | ACES2065-1 |
 
-Nano Banana 2 and Pro and MiniMax H3 Image also do text to image: see above.
+Nano Banana 2, Pro and 3, MiniMax H3 Image and Ideogram 4.6 Edit also do text to image: see above.
 
 **Video**
 
@@ -48,6 +50,7 @@ Nano Banana 2 and Pro and MiniMax H3 Image also do text to image: see above.
 | **MiniMax H3 VFX Edit** | The same take back with only the prompted change: add, remove or replace (VFX Edit LoRAs) | range, up to 362 | ACES2065-1 |
 | **Veo 3.1 Image to Video** | A new clip from a start frame, and optionally an end frame (Google Vertex AI; paid per render) | from one frame | ACES2065-1, Veo's own size |
 | **Veo 3.1 Reference to Video** | A new clip that keeps the look of up to 3 reference pictures (Vertex AI; paid per render) | from one frame | ACES2065-1, Veo's own size |
+| **Kling 4 Image to Video** | A new clip, 3-30 s at 720p / 1080p / 4K, from a start frame, and optionally a mid and an end frame (Kling 4.0 on fal.ai; paid per render) | from one frame | ACES2065-1, Kling's own size |
 | **LTX 2.5 I2V HDR** | A new HDR clip from one HDR frame (LTX-2.5 Native HDR, two stages) | from one frame | ACES2065-1 |
 | **LTX Refine** | Re-renders a frame range at a bigger output size, with new detail (LTX-2.5 Tiled Fusion + Refine Details IC-LoRA) | range, up to 241 | ACES2065-1, the size you pick |
 | **LTX Layout to Render** | Turns a clay or playblast layout clip into a finished shot, following its camera and movement, with the look from an art-directed first frame and optional mid and last frames (LTX-2.5 Layout to Render IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the layout's size |
@@ -79,8 +82,9 @@ UK or South Korea; MiniMax H3 Image has its own licence and needs MiniMax's
 written permission above $1M annual revenue or for hosted services;
 NormalCrafter is Apache-2.0 but runs on Stable Video Diffusion XT (Stability
 AI Community License, free under $1M); VDA Large is non-commercial; LTX-2.x is free under $10M annual
-revenue; the Google nodes follow Google's API terms. Check the current terms
-before paid work.
+revenue; Ideogram 4.6 (checked 2026-12) is non-commercial, research and
+personal use only; the Google nodes follow Google's API terms, and Kling 4
+fal's and Kling's terms. Check the current terms before paid work.
 
 ## Requirements
 
@@ -93,8 +97,8 @@ config by default.
 
 **ComfyUI v0.41.0 or newer.** Several models' nodes are part of ComfyUI
 itself, so an older ComfyUI reports them as missing custom nodes, for example
-`Node 'Qwen Image 2.1 Cache' not found`. MiniMax H3 Image needs v0.45.0 (built
-and used on v0.46.1), the Flux 3 Klein gizmos v0.41.0,
+`Node 'Qwen Image 2.1 Cache' not found`. Ideogram 4.6 Edit needs v0.48.0,
+MiniMax H3 Image v0.45.0 (built and used on v0.46.1), the Flux 3 Klein gizmos v0.41.0,
 the Qwen gizmos v0.37.0 and the other MiniMax H3 gizmos v0.34.0. To fix the error,
 update ComfyUI and restart it; installing a custom node won't help.
 
@@ -121,7 +125,8 @@ Download size per family, everything ticked:
 | MiniMax H3 | 88 GB | 78 GB (90 GB on cards older than RTX 50) |
 | MiniMax H3 Image | 55 GB (16 GB of it shared with MiniMax H3) | 37 GB (48 GB on cards older than RTX 50) |
 | Flux 3 Klein | 24 GB | 24 GB |
-| Google (Vertex AI) | none | none |
+| Ideogram 4.6 | 20 GB (the 9 GB Qwen3-VL 8B encoder and the Flux 2 VAE shared with others) | 17 GB |
+| Google (Vertex AI), fal.ai | none | none |
 | Depth and normals | downloaded by their packs | downloaded by their packs |
 
 Per gizmo (the installer works this out for you; the files are the Full ones):
@@ -153,8 +158,11 @@ Per gizmo (the installer works this out for you; the files are the Full ones):
 | Flux 3 Klein Edit | `ltx_plate_tools` (the Flux nodes are part of ComfyUI) | `diffusion_models/flux3_image_klein_base_int8_convrot.safetensors`, `vae/flux2-vae.safetensors`, `text_encoders/qwen3vl_4b_int8_convrot.safetensors`, `text_encoders/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors` (prompt upsampler), from [black-forest-labs/flux-3-image-klein-comfy](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) |
 | Flux 3 Klein Edit (Distilled) | `ltx_plate_tools` | as above, with `diffusion_models/flux3_image_klein_sd_int8_convrot.safetensors` |
 | Nano Banana 2, Nano Banana Pro, Veo 3.1 (both), Gemini 3.1 Pro | [comfyui-google-genmedia-custom-nodes](https://github.com/GoogleCloudPlatform/comfyui-google-genmedia-custom-nodes), `ltx_plate_tools` | none local: they call Vertex AI. You need a Google Cloud project with Vertex AI enabled, signed in with `gcloud auth application-default login` |
+| Nano Banana 3 | `ltx_plate_tools` (its own Vertex AI node), plus comfyui-google-genmedia-custom-nodes for the `google-auth` Python package | none local; the same Google Cloud sign-in as above |
+| Ideogram 4.6 Edit | none beyond ComfyUI-OCIO and `ltx_plate_tools` (the Ideogram nodes are part of ComfyUI) | `diffusion_models/ideogram_4.6_int8_convrot.safetensors`, `loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors` (Magic Prompt) from [ideogram-ai/Ideogram-4.6-dev-Comfy](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy), plus `text_encoders/qwen3vl_8b_int8_convrot.safetensors` and `vae/flux2-vae.safetensors` above |
+| Kling 4 Image to Video | `ltx_plate_tools` (its fal API Call node) | none local: it calls fal.ai. Put your [fal key](https://fal.ai/dashboard/keys) in the `FAL_KEY` environment variable on the ComfyUI machine and restart ComfyUI |
 
-The Lightricks (LTX-2.5) and Flux 3 Klein repos on Hugging Face are gated:
+The Lightricks (LTX-2.5), Flux 3 Klein and Ideogram 4.6 repos on Hugging Face are gated:
 accept their licence on the model page while signed in, and give the installer
 a [Hugging Face token](https://huggingface.co/settings/tokens). ComfyUI only
 lists `embeddings/` at startup, so restart it after adding the scene
@@ -183,7 +191,8 @@ The installer:
 
 - copies this repo's two ComfyUI node packs into `custom_nodes`:
   `ltx_plate_tools` (Plate Prep and Restore, Plate Aspect Pad, Veo Video
-  Frames and Outpaint Canvas and Restore) and `audio_fallback` (the silent audio track LTX Refine needs);
+  Frames, Outpaint Canvas and Restore, Nano Banana 3 on Vertex AI and fal API
+  Call) and `audio_fallback` (the silent audio track LTX Refine needs);
 - clones the other node packs the ticked gizmos need and installs their
   Python requirements with ComfyUI's own Python (uses `git` if you have it,
   else downloads the zip);
@@ -250,9 +259,13 @@ inputs (`ref`, `last`, `outfit`, `picture`, ...) count as inputs too.
   ComfyUI as it is. Nothing is rendered.
 - **Anything else** (a Grade, Merge, Crop, ...) is rendered to EXR first,
   into the `sources` folder, and that render is sent.
-- **Nothing**: the Qwen Text to Image gizmos have no input, and Nano Banana 2
-  and Pro and MiniMax H3 Image make a new image when their plate is left
-  unconnected.
+- **Nothing**: the Qwen Text to Image gizmos have no input, and Nano Banana 2,
+  Pro and 3, MiniMax H3 Image and Ideogram 4.6 Edit make a new image when
+  their plate is left unconnected.
+- **mask** (Nano Banana 3, Ideogram 4.6 Edit): an optional matte arrow, input
+  1, before the refs. Its alpha travels with the plate (rendered to
+  `sources/` as RGBA, cropped with it); Nano Banana 3 uses it in **mask
+  edit** mode, Ideogram as the area snapback always keeps.
 
 ### Name
 
@@ -265,9 +278,13 @@ The gizmo part of the name is fixed per gizmo: `LTXAlpha`, `LTXHDR`,
 `LTXHDRTiled`, `LTXI2VHDR`, `LTXRefine`, `LTXRender`, `LTXOutpaint`, `QwenEdit`, `QwenEditTurbo`,
 `QwenT2I`, `QwenT2ITurbo`, `QwenOutpaint`, `QwenBGRemove`, `QwenLightBlend`,
 `QwenOutfit`, `Flux3Klein`, `Flux3KleinDistilled`, `NanoBanana2`,
-`NanoBananaPro`, `MiniMaxH3`, `FastH3`, `H3Ref`, `H3VFXEdit`, `H3Image`,
-`Veo31`, `Veo31Ref`, `DSINENormal`, `NormalCrafter`, `VDADepth` or
+`NanoBananaPro`, `NanoBanana3`, `MiniMaxH3`, `FastH3`, `H3Ref`, `H3VFXEdit`, `H3Image`,
+`Ideogram46`, `Veo31`, `Veo31Ref`, `Kling4`, `DSINENormal`, `NormalCrafter`, `VDADepth` or
 `Gemini31Pro`.
+
+The node itself is named `Comfy_<Gizmo>`, numbered by Nuke. When the gizmo
+part ends in a number, a `_1`, `_2` ... counter follows it
+(`Comfy_NanoBanana3_1`), so Nuke doesn't count up the model's version.
 
 ### Folders and versions
 
@@ -357,7 +374,8 @@ Either way, comp the result back over the plate only where it changed.
   process. It doesn't follow the playhead. **hold on all frames** shows the
   result on every frame. The text to image gizmos have no frame.
 - **crop** + **crop area** (LTX Alpha Gen, Qwen Image Edit, Remove
-  Background, Light Blend, Outfit Swap, Nano Banana, MiniMax H3 Image): send only an area of the plate, for more detail on a small fix.
+  Background, Light Blend, Outfit Swap, Nano Banana, MiniMax H3 Image,
+  Ideogram 4.6 Edit, NormalCrafter): send only an area of the plate, for more detail on a small fix.
   The area starts as the whole plate and follows the plate's resolution until
   you move it in the viewer. The result is put back in the full plate frame.
 - **seed** + **increment** (gizmos with a seed): with increment on (the
@@ -383,7 +401,9 @@ Either way, comp the result back over the plate only where it changed.
   - LTX Alpha Gen adds a Crop and a red-to-alpha Shuffle (see below), DSINE
     Normals and NormalCrafter add their -1..1 decode, and Qwen Outpaint adds a Transform that
     lines the bigger canvas up with the plate. LTX Outpaint brings in just the
-    Read.
+    Read. Nano Banana 3 adds a Premult (its alpha is written straight), and
+    for **layers** one Read > Premult per layer, merged over each other back
+    to front.
   - The node's own Read skips Nuke's file localization, so re-rendering a
     version always shows the new files.
 
@@ -501,6 +521,34 @@ Either way, comp the result back over the plate only where it changed.
     the padding is cropped off afterwards. The whole frame is regenerated.
 - **Nano Banana Pro**: as Nano Banana 2, with Gemini 3 Pro Image; **image
   size** is 1K, 2K or 4K.
+- **Nano Banana 3**: its own Vertex AI node, so it reaches the features
+  Google's pack doesn't. **mode** picks what it does:
+  - **edit / generate**: as Nano Banana 2, with refs `ref2`-`ref14` (ref7-14
+    are ticked on). No plate = text to image.
+  - **transparent**: draws a new isolated element with real alpha (straight;
+    it is not a matte of the plate).
+  - **layers**: the frame split back to front into an opaque clean background
+    (gaps filled in) and transparent layers. List them in **layers**
+    (`buildings, car, person`), or leave it empty for the model to pick. The
+    result is one frame per layer; each layer is billed as an image.
+  - **mask edit**: only the white of the `mask` arrow changes. Works at up to
+    about 2K, so use crop on bigger plates.
+  - **upscale**: no prompt; the frame comes back at **image size** (2K, 4K
+    or 8K) and stays that big. Turn crop off.
+  - **thinking** (minimal / medium / high) is how much it plans first. There
+    is no temperature or seed. The files hold straight alpha; the node and
+    Bring in output premultiply it.
+- **Ideogram 4.6 Edit** (local, non-commercial):
+  - Describe the change, not the whole picture; one change per run works
+    best. The plate is image 1, `ref2`-`ref4` are images 2-4.
+  - **magic prompt** (on) has Ideogram's own rewriter turn the prompt into
+    its caption, with the same enhancer buttons as Qwen; off sends your text
+    exactly (signs, hex colours).
+  - **snapback** puts back from the full-resolution plate every pixel that
+    barely changed, so only the edit differs (0 = off). Where the `mask`
+    arrow is white the edit is always kept.
+  - **megapixels** (2 by default) is the working size; the result is scaled
+    back to plate size.
 - **MiniMax H3 / FastH3 Image to Video**:
   - Connect the start frame to `first` and, optionally, an end frame to
     `last`. Prompt the motion and camera; the start frame is `<Picture 1>`.
@@ -540,6 +588,13 @@ Either way, comp the result back over the plate only where it changed.
   audio. Reference to Video takes up to 3 pictures on `ref1`-`ref3` (ref1 can
   be the plate) and doesn't start on the frame. Weapon or violence wording
   gets blocked by Google's filter.
+- **Kling 4 Image to Video**: connect the start frame to `first`, and
+  optionally `mid` and `last` (each at least 300x300, aspect 0.4-2.5).
+  **prompt** (optional) describes the motion and camera; **duration** 3-30 s,
+  **resolution** 720p, 1080p or 4K. The clip follows the start frame's shape.
+  There is no seed, so every render is a new paid call, on the fal account
+  whose key is in `FAL_KEY`. The frames are uploaded to fal's storage: mind
+  client confidentiality. No audio.
 - **DSINE Normals**: fov, iterations and resolution. **output** is
   `normals -1..1` or `encoded 0..1`.
 - **NormalCrafter**: **resolution** is the longest side the model sees (1024;
@@ -576,6 +631,7 @@ rather than in the repo:
   "knob_defaults": {
     "nano_banana2": {"gcp_project": "your-gcp-project"},
     "nano_banana_pro": {"gcp_project": "your-gcp-project"},
+    "nano_banana3": {"gcp_project": "your-gcp-project"},
     "veo31_i2v": {"gcp_project": "your-gcp-project"},
     "veo31_r2v": {"gcp_project": "your-gcp-project"},
     "gemini31_pro": {"gcp_project": "your-gcp-project"}
@@ -607,6 +663,9 @@ ComfyUI with the installer above first.
 | Workflow | What it does | Sends |
 |---|---|---|
 | **Nano Banana Pro** | Turns the camera view into a photograph, or edits it from your prompt. Starts with a "turn this 3D render into a real photograph" prompt | the current frame |
+| **Nano Banana 3** | The same, plus **transparent** and **upscale** modes (layers and mask edit are Nuke only) | the current frame |
+| **MiniMax H3 Image** | The same, locally | the current frame |
+| **Ideogram 4.6 Edit** | The same, locally (non-commercial). Snapback starts at 0 here, since a render-to-photo pass changes the whole frame | the current frame |
 | **LTX Layout to Render** | Turns a playblast of the camera into a finished shot, with the look from a first still and optional mid and last stills | the frame range, up to 241 |
 
 **Install:** run `python blender/install_blender.py`. It copies the add-on
@@ -616,7 +675,7 @@ folder to install it elsewhere. Then enable **Comfy Gizmos Addon** in
 installer don't get a panel.
 
 **Preferences:** the ComfyUI address, the output folder (default `//comfy`,
-next to the `.blend`) and the GCP project for Nano Banana Pro (empty = the
+next to the `.blend`) and the GCP project for Nano Banana Pro and 3 (empty = the
 gizmos' `knob_defaults` in `~/.nuke/comfygizmos_prefs.json`, then
 `GOOGLE_CLOUD_PROJECT`).
 
@@ -632,10 +691,19 @@ workflow has its own panel; settings are kept per camera.
   the panel follows as you type.
 - **References / Stills:** an image file, or a take of the same camera from
   the button next to it, e.g. a Nano Banana Pro take as LTX Layout's
-  **first** still.
-- Every render is a new take: `<output folder>/<blend>/<camera>/<workflow>/v###/`
-  with the plate (or layout frames), the result and `take.json`. The shown
-  take is the camera's background image (a sequence for LTX Layout).
+  **first** still. On the still-image workflows, **Style ref** next to a
+  reference adds "use image N as style reference" to the prompt, and **Send
+  to LTX Layout to Render** makes the shown take that workflow's first still.
+- **Refined prompt:** on workflows with a prompt enhancer, its rewrite is
+  shown in a box you can collapse.
+- The still-image workflows work like the gizmos' versions: the plate is a
+  **source** version (`<workflow>/sources/`, reused while that frame is on
+  disk, so trying again doesn't render Blender again) and each render an
+  **output** version (`<workflow>/outputs/v###/`, with `take.json`), each with
+  Version up. LTX Layout makes a new take per render:
+  `<output folder>/<blend>/<camera>/<workflow>/v###/` with the layout frames,
+  the result and `take.json`. The shown take is the camera's background image
+  (a sequence for LTX Layout).
   **Add to compositor** adds it as an Image node, and **Use this take's
   settings** loads the settings it was made with.
 
@@ -681,8 +749,16 @@ images too dark there; the compositor uses the plain image.
      as the node's `left` / `right` / `top` / `bottom` inputs, with `prefix`
      in front (`extend_` on LTX Outpaint).
    - optional `no_input` (the gizmo has no input), or `no_plate`
-     ({`remove`, `unlink`, `set`, `write_images`}): the graph changes that
-     turn it into text to image when no plate is connected, as on Nano Banana.
+     ({`remove`, `unlink`, `relink`, `set`, `write_images`, `write_alpha`}):
+     the graph changes that turn it into text to image when no plate is
+     connected, as on Nano Banana.
+   - optional `mask_input` ({`name`, `unlink_when_off`}): a matte arrow at
+     input 1 whose alpha is sent with the plate, as on Nano Banana 3.
+   - optional `open_count` ({`knob`, `values`}): for those knob values the
+     result has as many frames as the OCIO Write reports (`count`), as Nano
+     Banana 3's layers.
+   - a knob `target` can carry a `map` ({knob value: value sent}) when one
+     node needs other values than the rest.
    - optional `default_name`: the Name a new node starts with.
    - in `refs`, a ref can be `required` (`true`, or a sentence saying what
      to connect), sit at a `position` in the clip (`{"at": "last"}` or
@@ -709,6 +785,7 @@ because Nuke reads bare numbers as a frame range.
 - `nuke_test.py`, `nuke_test_workflow.py`, `nuke_test_qwen.py`,
   `nuke_test_normals.py`: end-to-end per gizmo. The gizmos added since
   (text to image, Outpaint, the video gizmos, MiniMax H3 Image, NormalCrafter,
-  VDA Depth, LTX Refine, LTX Layout to Render, LTX Outpaint and I2V HDR) have no tests yet, and the Google gizmos have none because every run
-  is a paid API call.
+  VDA Depth, LTX Refine, LTX Layout to Render, LTX Outpaint, I2V HDR and
+  Ideogram 4.6 Edit) have no tests yet, and the Google and fal gizmos have
+  none because every run is a paid API call.
 - `test_colorspace.py`: colorspace name matching against the live ComfyUI.

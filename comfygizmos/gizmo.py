@@ -344,6 +344,8 @@ def _build_internals(group, wf):
         res = nuke.nodes.Read(name="Result")
         _set_enum(res, "localizationPolicy", "off")   # fresh renders, often re-rendered: never a stale local copy
         raw = res
+        if _straight(wf):                                # straight alpha on disk -> premultiplied, as Nuke expects
+            res = nuke.nodes.Premult(name="StraightPremult", inputs=[res])
         if wf.get("crop"):                               # a crop-size result, put back into the full plate frame
             res = _uncrop_nodes(res, "Uncrop")
 
@@ -2437,7 +2439,9 @@ def load_result(group):
     res = group.node("Result")
     _point_read(res, path, first, last)
     _set_read_colorspace(res, _result_cs(group))
-    _set_straight_alpha(res, workflows().get(group["cg_workflow"].value(), {}))
+    wf = workflows().get(group["cg_workflow"].value(), {})
+    _set_straight_alpha(res, wf)
+    _ensure_straight_premult(group, wf)
     _apply_hold(group, res)
     for prefix in ("Uncrop", "UncropDecoded"):           # crop-size result -> back into the plate frame
         if group.node(prefix + "_Move") is not None:
@@ -2456,11 +2460,30 @@ def load_result(group):
     return int(res["first"].value()), int(res["last"].value())
 
 
+def _straight(wf):
+    return bool(wf.get("output", {}).get("straight_alpha"))
+
+
 def _set_straight_alpha(read, wf):
-    """Manifest output 'straight_alpha': the files hold unpremultiplied RGBA (the model's PNG-style alpha), so
-    the Read premultiplies, as Nuke expects."""
-    if wf.get("output", {}).get("straight_alpha"):
-        read["premultiplied"].setValue(True)
+    """Manifest output 'straight_alpha': the files hold unpremultiplied RGBA (the model's PNG-style alpha). The
+    Read's 'premultiplied' box only says a file IS premultiplied (unpremult before the colour conversion, premult
+    after) - it never premultiplies straight data - so keep it off and follow the Read with a Premult."""
+    if _straight(wf):
+        read["premultiplied"].setValue(False)
+
+
+def _ensure_straight_premult(group, wf):
+    """Nodes made before the internal Premult existed: put one between the Result Read and what it feeds."""
+    if not _straight(wf) or group.node("StraightPremult") is not None:
+        return
+    with group:
+        res = group.node("Result")
+        users = [(n, i) for n in res.dependent(nuke.INPUTS, forceEvaluate=False) for i in range(n.inputs())
+                 if n.input(i) is not None and n.input(i).name() == res.name()]
+        pm = nuke.nodes.Premult(name="StraightPremult", inputs=[res])
+        pm.setXYpos(res.xpos(), res.ypos() + 100)
+        for n, i in users:
+            n.setInput(i, pm)
 
 
 def _point_read(read, path, first, last):
@@ -2557,19 +2580,41 @@ def read_output(group):
     with parent:
         for n in nuke.selectedNodes():
             n.setSelected(False)
-        read = nuke.nodes.Read()
-        if _single(wf) and first == last:
+        # several frames from a single-frame gizmo = layers (Nano Banana 3): frame k is layer k, back to front
+        layers = _single(wf) and n_frames > 1
+
+        def still_read(frame):
             # one frame: read the actual file as a still, so it shows on every frame (like a Read of that file)
-            read["file"].fromUserText(path % first)
+            r = nuke.nodes.Read()
+            r["file"].fromUserText(path % frame)
+            _set_read_colorspace(r, _result_cs(group))
+            _set_straight_alpha(r, wf)
+            _refresh_localization(r)                 # keeps your localization policy, but never a stale copy
+            return r
+
+        if _single(wf) and (first == last or layers):
+            read = still_read(first)
         else:
+            read = nuke.nodes.Read()
             _point_read(read, path, first, last)
             _apply_hold(group, read)
-        _set_read_colorspace(read, _result_cs(group))
-        _set_straight_alpha(read, wf)
+            _set_read_colorspace(read, _result_cs(group))
+            _set_straight_alpha(read, wf)
+            _refresh_localization(read)
         read.setName("Read_" + re.sub(r"\W", "_", plate_name(path)))
         read.setXYpos(group.xpos() + 150, group.ypos())
-        _refresh_localization(read)                  # keeps your localization policy, but never a stale copy
-        last = read
+        last = nuke.nodes.Premult(inputs=[read]) if _straight(wf) else read
+        side = []                                         # layers 2+: (Read, Premult), each merged over the stack
+        if layers:
+            read["label"].setValue("layer 1 (background)")
+            for i in range(1, n_frames):
+                lr = still_read(first + i)
+                lr.setName(read.name() + "_layer{}".format(i + 1))
+                lr["label"].setValue("layer {}".format(i + 1))
+                lp = nuke.nodes.Premult(inputs=[lr]) if _straight(wf) else lr
+                last = nuke.nodes.Merge2(inputs=[last, lp])          # B = the layers so far, A = this one (over)
+                last["label"].setValue("layer {} over".format(i + 1))
+                side.append((lr, lp, last))
         crop_info = _knob_value(group["cg_result_crop"]) if "cg_result_crop" in group.knobs() else ""
         kind = wf.get("output", {}).get("kind")
         if crop_info and kind == "normals":
@@ -2614,22 +2659,7 @@ def read_output(group):
         elif wf.get("output", {}).get("kind") == "normals":  # DSINE: Read -> decode
             last = _decode_normals(read)
             last.setXYpos(read.xpos(), read.ypos() + 120)
-        holds = []
-        if _single(wf) and n_frames > 1:
-            # layers (Nano Banana 3): frame k = layer k, back to front -> FrameHolds merged over each other
-            src, stack = last, None
-            for i in range(n_frames):
-                fh = nuke.nodes.FrameHold(inputs=[src])
-                fh["first_frame" if "first_frame" in fh.knobs() else "firstFrame"].setValue(first + i)
-                fh["label"].setValue("layer {}{}".format(i + 1, " (background)" if i == 0 else ""))
-                if stack is None:
-                    stack = fh
-                    continue
-                stack = nuke.nodes.Merge2(inputs=[stack, fh])        # B = the layers so far, A = this one (over)
-                stack["label"].setValue("layer {} over".format(i + 1))
-                holds.append((fh, stack))
-            last = stack
-        off = wf.get("output", {}).get("offset")
+        off =wf.get("output", {}).get("offset")
         if off:                                           # outpaint: canvas grew left / down -> align to the plate
             tr = nuke.nodes.Transform(inputs=[last])
             used = _knob_value(group["cg_result_offset"]).split() if "cg_result_offset" in group.knobs() else []
@@ -2646,8 +2676,11 @@ def read_output(group):
         while chain[0].fullName() != read.fullName() and chain[0].input(0) is not None:
             chain.insert(0, chain[0].input(0))
         _stack_below(group, chain)
-        for fh, merge in holds:                           # each layer's FrameHold left of the Merge it feeds
-            fh.setXYpos(merge.xpos() - 150, merge.ypos())
+        for k, (lr, lp, merge) in enumerate(side, 1):     # each layer in its own column to the left, its
+            x = read.xpos() - 150 * k                         # Premult level with the Merge it feeds
+            lp.setXYpos(x, merge.ypos())
+            if lp is not lr:
+                lr.setXYpos(x, merge.ypos() - 120)
         last.setSelected(True)
     return read
 
