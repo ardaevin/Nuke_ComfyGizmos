@@ -1,10 +1,14 @@
 """Comfy Gizmos Addon (ComfyGizmos for Blender) - ComfyUI workflows driven from the camera view.
 
-3D Viewport > Sidebar > ComfyGizmos. The plate is a viewport render of the active camera at the current
-frame (what you see in the viewport, overlays off, saved as sRGB through the Standard view). The result
-comes back as an sRGB PNG and is shown as that camera's background image. Every render is a new take
-(v001, v002 ...) in its own folder: <output folder>/<blend>/<camera>/<workflow>/v###/ with the plate, the
-result and take.json (the settings it was made with). Settings are kept per camera.
+3D Viewport > Sidebar > ComfyGizmos. The plate is a render of the active camera at the current frame (Cycles,
+or a Solid viewport grab; saved as sRGB through the Standard view). The result comes back as an sRGB PNG and is
+shown as that camera's background image. Settings are kept per camera.
+
+Nano Banana Pro works like the Nuke gizmos: a source version and an output version, each with Version up.
+The source (<output folder>/<blend>/<camera>/<workflow>/sources/<camera>_<Gizmo>_Source_v###.####.png) is
+reused while that frame is on disk, so trying again doesn't render Blender again; the output goes to
+outputs/v###/ with take.json (the settings it was made with), and rendering over an output asks first.
+The other workflows make a new take folder per render: <workflow>/v###/ with the plate, result and take.json.
 
 Clip workflows (LTX Layout to Render) send a frame range instead: a Solid playblast (or a Cycles render) of the
 camera, and get back a PNG sequence shown as an image-sequence background. Their stills (first / mid / last)
@@ -30,6 +34,7 @@ import threading
 import time
 
 import bpy
+import bpy.utils.previews
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, \
     PointerProperty, StringProperty
 
@@ -40,8 +45,43 @@ WORKFLOW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shared"
 # Workflows offered in Blender, the manifest knobs that mean nothing here (everything is sRGB in and out), and
 # Blender's own knob defaults (the manifests are the Nuke gizmos').
 BLENDER_WORKFLOWS = {
-    "nano_banana_pro": {"hide": ["highlights", "gcp_project"],      # GCP project: the add-on preferences
-                        "defaults": {"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
+    # versions: the Nuke gizmos' source / output versions (sources/ and outputs/ folders, Version up buttons,
+    # the source reused while it is on disk) and a collapsed References section
+    # aspect_ratio: a plate is always sent here, and the plate sets the shape
+    "nano_banana_pro": {"hide": ["highlights", "gcp_project", "aspect_ratio"],   # GCP project: add-on preferences
+                        "versions": True,
+                        "advanced": ["image_size", "temperature"],        # shown under advanced here
+                        "auto_size": "image_size",       # + 'auto': picked from the render resolution
+                        # buttons under the output: (workflow, its still, label) - the output becomes that still
+                        "send_to": [("ltx_layout", "first", "Send to LTX Layout to Render")],
+                        # 'Style ref' next to each reference: adds this line ({} = its image number) to the prompt
+                        "style_refs": "Use image_{} as style reference.",
+                        "defaults":{"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
+                                               "camera angle and every object\u2019s shape and position."}},
+    # Nano Banana 3: as Nano Banana Pro (no temperature: NB3 refuses it); thinking stays in the main knobs.
+    # Modes: layers (several images per take) and mask edit (a mask input) are Nuke-only for now
+    "nano_banana3": {"hide": ["highlights", "gcp_project", "aspect_ratio", "layers"], "versions": True,
+                     "choices": {"mode": ["edit", "transparent", "upscale"]},
+                     "advanced": ["image_size", "timeout"], "auto_size": "image_size",
+                     "send_to": [("ltx_layout", "first", "Send to LTX Layout to Render")],
+                     "style_refs": "Use image_{} as style reference.",
+                     "defaults": {"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
+                                            "camera angle and every object’s shape and position."}},
+    # Ideogram 4.6 (local, non-commercial): megapixels as H3's; snapback off by default here - a render-to-photo
+    # restyle changes the whole frame, and snapback would put the untouched-looking parts of the render back
+    "ideogram46": {"hide": ["highlights"], "versions": True,
+                   "advanced": ["megapixels", "steps"], "extra_knobs": ["megapixels"],
+                   "send_to": [("ltx_layout", "first", "Send to LTX Layout to Render")],
+                   "style_refs": "Use image {} as style reference.",
+                   "defaults": {"snapback": 0.0,
+                                "prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
+                                          "camera angle and every object’s shape and position."}},
+    # megapixels has no node of its own (the manifest's 'size' turns it into the work size): extra_knobs shows it
+    "minimax_h3_image": {"hide": ["highlights"], "versions": True,
+                         "advanced": ["megapixels"], "extra_knobs": ["megapixels"],
+                         "send_to": [("ltx_layout", "first", "Send to LTX Layout to Render")],
+                         "style_refs": "Use <Picture {}> as style reference.",
+                         "defaults": {"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
                                                "camera angle and every object\u2019s shape and position."}},
     # clip: sends the frame range. highlights: the layout is display-referred sRGB, there is nothing above 1
     "ltx_layout": {"hide": ["highlights"], "clip": True},
@@ -93,6 +133,60 @@ def _is_clip(wf_id):
     return bool(BLENDER_WORKFLOWS[wf_id].get("clip"))
 
 
+def _versioned(wf_id):
+    return bool(BLENDER_WORKFLOWS[wf_id].get("versions"))
+
+
+AUTO = "auto"
+
+
+def _add_auto_size(wf_id, wf):
+    """The size knob (this add-on's copy of the manifest) gets 'auto', as its default. Added last: the menu
+    stores the item number, so a size picked in an older scene keeps meaning the same size."""
+    name = BLENDER_WORKFLOWS[wf_id].get("auto_size")
+    spec = next((k for k in wf.get("knobs", []) if k.get("name") == name), None)
+    if spec is None or AUTO in spec["values"]:
+        return
+    spec["labels"] = list(spec.get("labels") or spec["values"]) + ["auto (from the render size)"]
+    spec["values"] = list(spec["values"]) + [AUTO]
+    spec["default"] = AUTO
+    spec["tooltip"] = ("auto: the render's long side up to 1024 px = 1K, up to 2048 px = 2K, above = 4K. "
+                       + spec.get("tooltip", ""))
+
+
+def _auto_size(scene, choices=()):
+    """1K / 2K / 4K: the smallest that covers the render's long side (resolution % counted). Above 4096 px: 8K
+    where the model has it (Nano Banana 3), else 4K."""
+    pct = scene.render.resolution_percentage / 100.0
+    long_side = max(scene.render.resolution_x, scene.render.resolution_y) * pct
+    if long_side > 4096 and "8K" in choices:
+        return "8K"
+    return "1K" if long_side <= 1024 else "2K" if long_side <= 2048 else "4K"
+
+
+def _specs(wf_id):
+    """[(knob spec, under advanced)]: graph.knob_specs, plus the node-less knobs this add-on uses itself
+    ('extra_knobs', e.g. H3's megapixels), with the knobs it moves under advanced."""
+    cfg = BLENDER_WORKFLOWS[wf_id]
+    moved, extra, hide = cfg.get("advanced", []), cfg.get("extra_knobs", []), _hide(wf_id)
+    out, advanced = [], False
+    for spec in WF[wf_id].get("knobs", []):
+        if spec["type"] == "group":
+            advanced = True
+            continue
+        if spec["type"] == "divider" or spec["name"] in hide:
+            continue
+        if not (spec.get("node") or spec.get("targets")) and spec["name"] not in extra:
+            continue
+        keep = cfg.get("choices", {}).get(spec["name"])
+        if keep:                                     # only some of a choice knob's values make sense here
+            idx = [i for i, v in enumerate(spec["values"]) if v in keep]
+            spec = dict(spec, values=[spec["values"][i] for i in idx],
+                        labels=[(spec.get("labels") or spec["values"])[i] for i in idx])
+        out.append((spec, advanced or spec["name"] in moved))
+    return out
+
+
 def _position_specs(wf):
     """The node-less knobs that place a keyframe still in the clip (LTX 'mid frame')."""
     names = {r["position"]["knob"] for r in wf.get("refs", []) if r.get("position", {}).get("knob")}
@@ -107,7 +201,7 @@ class CG_Prefs(bpy.types.AddonPreferences):
     host: StringProperty(name="ComfyUI address", default=client.DEFAULT_HOST)
     output_root: StringProperty(
         name="Output folder", default="//comfy", subtype="DIR_PATH",
-        description="Where plates and results go (// = next to the .blend). Under it: <blend>/<camera>/<workflow>/v###")
+        description="Where plates and results go (// = next to the .blend). Under it: <blend>/<camera>/<workflow>/")
     gcp_project: StringProperty(
         name="GCP project",
         description="Google Cloud project billed for the Nano Banana (Vertex AI) calls. Empty = the Nuke gizmos' "
@@ -158,11 +252,17 @@ def _shown_changed(self, context):
             self.status = str(e)
 
 
+def _output_version_changed(self, context):
+    """Versioned workflows: going to an output version that was rendered shows it on the camera."""
+    if _take(self, self.output_version) is not None and self.shown != str(self.output_version):
+        self.shown = str(self.output_version)
+
+
 def _load_result(take, cam):
     if not os.path.isfile(take.path):
         raise _Abort("v{:03d}: the result file is gone ({})".format(take.version, take.path))
     path = os.path.normpath(take.path)
-    img = next((i for i in bpy.data.images if not i.get(BG_TAG) and i.filepath
+    img = next((i for i in bpy.data.images if not i.get(BG_TAG) and not i.get(COMP_TAG) and i.filepath
                 and os.path.normpath(bpy.path.abspath(i.filepath)) == path), None)
     if img is None:                                 # not load(check_existing): it could hand back the bg copy
         img = bpy.data.images.load(take.path, check_existing=False)
@@ -296,7 +396,7 @@ def _gcp_project(wf_id):
 def _settings_class(wf_id, wf):
     ann = {}
     defaults = BLENDER_WORKFLOWS[wf_id].get("defaults", {})
-    for spec, _ in graph.knob_specs(wf, _hide(wf_id)):
+    for spec, _ in _specs(wf_id):
         if spec["name"] in defaults:
             spec = dict(spec, default=defaults[spec["name"]])
         ann["k_" + spec["name"]] = _prop(spec)
@@ -329,6 +429,16 @@ def _settings_class(wf_id, wf):
         "seed_increment": BoolProperty(name="new seed each render", default=False,
                                        description="Add 1 to the seed after every render"),
         "show_advanced": BoolProperty(name="advanced", default=False),
+        "show_refs": BoolProperty(name="References", default=False),
+        "show_refined": BoolProperty(name="Refined prompt", default=True),
+        "source_version": IntProperty(
+            name="source", default=1, min=1, soft_max=999,
+            description="The source (plate) version Render in ComfyUI sends. Used as it is when it is on disk for "
+                        "this frame, rendered first when not. Type an older number to go back to that render"),
+        "output_version": IntProperty(
+            name="output", default=1, min=1, soft_max=999, update=_output_version_changed,
+            description="The output version Render in ComfyUI writes, and the one the camera shows. Rendering "
+                        "over one that exists asks first"),
         "plate_mode": EnumProperty(name="plate", default="SOLID" if clip else "CYCLES", items=(
             ("CYCLES", "Cycles", "Render with Cycles (render settings: samples, denoise, size) and send that, "
                                  "whatever the viewport shows. Blender waits for the render" +
@@ -481,6 +591,73 @@ def _next_version(folder):
     return max(found, default=0) + 1
 
 
+VERSION_RE = re.compile(r"_v(\d+)\.")
+
+
+def _source_pattern(folder, cam, wf, version):
+    """A source version's frames: <folder>/sources/<camera>_<Gizmo>_Source_v###.%04d.png"""
+    return "{}/sources/{}_{}_Source_v{:03d}.%04d.png".format(folder, _clean(cam.name), wf["suffix"], version)
+
+
+def _source_sidecar(pattern):
+    """How each frame of a source version was made (Cycles / Solid, size): <...>_Source_v###.json"""
+    return pattern[:-len(".%04d.png")] + ".json"
+
+
+def _output_dir(folder, version):
+    return "{}/outputs/v{:03d}".format(folder, version)
+
+
+def _output_name(cam, wf, version):
+    return "{}_{}_v{:03d}".format(_clean(cam.name), wf["suffix"], version)
+
+
+def _highest_source(folder):
+    d = folder + "/sources"
+    names = os.listdir(d) if os.path.isdir(d) else []
+    return max([int(m.group(1)) for m in (VERSION_RE.search(n) for n in names if "_Source_v" in n) if m], default=0)
+
+
+def _highest_output(folder):
+    return _next_version(folder + "/outputs") - 1
+
+
+def _output_exists(folder, cam, wf, version):
+    d, name = _output_dir(folder, version), _output_name(cam, wf, version)
+    return os.path.isdir(d) and any(n.startswith(name + ".") for n in os.listdir(d))
+
+
+def _source_info(pattern, frame):
+    """'frame 101 on disk (Cycles render, 1920x1080)', or '' when that frame isn't rendered yet."""
+    if not os.path.isfile(pattern % frame):
+        return ""
+    try:
+        with open(_source_sidecar(pattern), encoding="utf-8") as f:
+            made = (json.load(f).get("frames") or {}).get(str(frame)) or {}
+    except (OSError, ValueError):
+        made = {}
+    how = ", ".join(x for x in (made.get("from", ""), made.get("size", "")) if x)
+    return "frame {} on disk{}".format(frame, " ({})".format(how) if how else "")
+
+
+def _note_source(pattern, frame, plate_from, scene):
+    path = _source_sidecar(pattern)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    pct = scene.render.resolution_percentage / 100.0
+    data.setdefault("frames", {})[str(frame)] = {
+        "from": plate_from, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "size": "{}x{}".format(int(scene.render.resolution_x * pct), int(scene.render.resolution_y * pct))}
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except OSError as e:
+        print("[ComfyGizmos] source notes not saved:", e)
+
+
 def _image_file(img, what):
     if img.source != "FILE":
         raise _Abort("{}: '{}' is not a still image file".format(what, img.name))
@@ -560,25 +737,54 @@ def render(context, wf_id):
         frame = last = scene.frame_current
         count = 1
     folder = _take_root(scene, cam, wf)
-    version = _next_version(folder)
-    take_dir = "{}/v{:03d}".format(folder, version)
-    name = "{}_{}_v{:03d}".format(_clean(cam.name), wf["suffix"], version)
+    versioned = _versioned(wf_id)
+    source_version = s.source_version if versioned else 0
+    if versioned:                                   # the Nuke gizmos' logic: outputs/v###, sources/..._Source_v###
+        version = s.output_version
+        take_dir, name = _output_dir(folder, version), _output_name(cam, wf, version)
+    else:                                           # every render a new take folder with its own plate
+        version = _next_version(folder)
+        take_dir = "{}/v{:03d}".format(folder, version)
+        name = "{}_{}_v{:03d}".format(_clean(cam.name), wf["suffix"], version)
     available = client.colorspaces(host)
     refs = _refs(s, wf, available, frame, count)
 
-    if clip:
+    if versioned:                                   # a still: the source is reused while that frame is on disk
+        pattern = _source_pattern(folder, cam, wf, source_version)
+        plate = pattern % frame
+        if os.path.isfile(plate):
+            plate_from = "source v{:03d} reused".format(source_version)
+        else:
+            plate_from = _capture(context, plate, s.plate_mode)
+            _note_source(pattern, frame, plate_from, scene)
+            plate_from = "source v{:03d} rendered ({})".format(source_version, plate_from)
+        os.makedirs(take_dir, exist_ok=True)
+    elif clip:
         plate = "{}/{}_layout.%04d.png".format(take_dir, name)
         plate_from = _capture(context, plate, s.plate_mode, (frame, last))
     else:
         plate = "{}/{}_plate.png".format(take_dir, name)
         plate_from = _capture(context, plate, s.plate_mode)
 
-    specs = graph.knob_specs(wf, _hide(wf_id))
+    specs = _specs(wf_id)
     values = {spec["name"]: _value(s, spec) for spec, _ in specs}
+    size_knob = BLENDER_WORKFLOWS[wf_id].get("auto_size")
+    if size_knob and values.get(size_knob) == AUTO:
+        values[size_knob] = _auto_size(scene, next((spec.get("values", []) for spec, _ in specs
+                                                    if spec["name"] == size_knob), []))
+        auto_note = "{} {} (auto)".format(size_knob.replace("_", " "), values[size_knob])
+    else:
+        auto_note = ""
     values.update({spec["name"]: _value(s, spec) for spec in _position_specs(wf)})
     fps = scene.render.fps / (scene.render.fps_base or 1.0)
     prompt = graph.build_prompt(WORKFLOW_DIR, wf, values, plate, frame, fps, take_dir, name, refs, _hide(wf_id),
                                 last if clip else None)
+    if wf.get("size"):                              # H3: the work size from megapixels at the render's aspect
+        pct = scene.render.resolution_percentage / 100.0
+        work = graph.apply_size(prompt, wf, values, int(scene.render.resolution_x * pct),
+                                int(scene.render.resolution_y * pct))
+        if work:
+            auto_note = (auto_note + "; " if auto_note else "") + "works at " + work
     mfi = wf.get("max_frames_input")
     if clip and mfi:
         prompt[mfi["node"]]["inputs"][mfi["input"]] = s.max_frames
@@ -587,7 +793,9 @@ def render(context, wf_id):
     result = client.write_first_path(host, prompt[wf["write"]["node"]]["inputs"])
     prompt_id = client.submit(host, prompt)
 
-    notes = [("layout: " if clip else "plate: ") + plate_from]
+    notes = [plate_from if versioned else ("layout: " if clip else "plate: ") + plate_from]
+    if auto_note:
+        notes.append(auto_note)
     notes += ["{} at frame {}".format(r["spec"]["name"], frame + r["position"]) for r in refs
               if r.get("position") is not None]
     if "seed" in values:
@@ -597,7 +805,7 @@ def render(context, wf_id):
     try:
         with open("{}/take.json".format(take_dir), "w", encoding="utf-8") as f:
             json.dump({"workflow": wf_id, "camera": cam.name, "frame": frame, "last": last, "version": version,
-                       "values": values, "refs": {r["spec"]["name"]: {"path": r["path"], "image": r["image"]}
+                       "source_version": source_version or None, "values": values, "refs": {r["spec"]["name"]: {"path": r["path"], "image": r["image"]}
                                                   for r in refs},
                        "plate": plate, "plate_from": plate_from, "result": result, "prompt_id": prompt_id,
                        "blend": bpy.data.filepath, "time": time.strftime("%Y-%m-%d %H:%M:%S")},
@@ -739,6 +947,18 @@ def _show_text(context, text):
     area.tag_redraw()
 
 
+def _reload_images(path):
+    """Images already loaded from this file (the result and its camera-background copy) show the new pixels."""
+    path = os.path.normpath(path)
+    for img in bpy.data.images:
+        src = img.get(BG_TAG) or (bpy.path.abspath(img.filepath) if img.filepath else "")
+        if src and os.path.normpath(src) == path:
+            try:
+                img.reload()
+            except RuntimeError:
+                pass
+
+
 def _finish(job, s, state, info):
     secs = int(time.time() - job["started"])
     if state != "done":
@@ -754,6 +974,10 @@ def _finish(job, s, state, info):
     if not os.path.isfile(job["result"]):
         s.state, s.status = "failed", "finished, but the result is missing: " + job["result"]
         return
+    for i in reversed(range(len(s.takes))):           # rendered over an output version: replace its take
+        if s.takes[i].version == job["version"]:
+            s.takes.remove(i)
+    _reload_images(job["result"])
     take = s.takes.add()
     take.version, take.frame, take.path, take.folder = job["version"], job["frame"], job["result"], job["folder"]
     take.last = job.get("last", 0)
@@ -775,6 +999,24 @@ class CG_OT_render(_WFOperator, bpy.types.Operator):
     bl_label = "Render in ComfyUI"
     wf_id: StringProperty(options={"HIDDEN"})
 
+    def invoke(self, context, event):
+        cam = _camera(context)
+        s = _settings(cam, self.wf_id)
+        if s is not None and _versioned(self.wf_id) and (cam.name, self.wf_id) not in _JOBS:
+            try:
+                exists = _output_exists(_take_root(context.scene, cam, WF[self.wf_id]), cam, WF[self.wf_id],
+                                        s.output_version)
+            except _Abort:
+                exists = False
+            if exists:                              # as the Nuke gizmos: ask before rendering over an output
+                msg = "Output v{:03d} already exists. Render over it?".format(s.output_version)
+                try:
+                    return context.window_manager.invoke_confirm(self, event, title="Overwrite output", message=msg,
+                                                                 confirm_text="Overwrite", icon="WARNING")
+                except TypeError:                   # older Blender: no title / message
+                    return context.window_manager.invoke_confirm(self, event)
+        return self.execute(context)
+
     def execute(self, context):
         try:
             render(context, self.wf_id)
@@ -784,6 +1026,101 @@ class CG_OT_render(_WFOperator, bpy.types.Operator):
                 s.state, s.status = "failed", str(e)
             self.report({"ERROR"}, str(e) or "not sent")
             return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class CG_OT_version_up(_WFOperator, bpy.types.Operator):
+    """Version up: the next render uses a new version (one above the highest on disk)"""
+    bl_idname = "comfygizmos.version_up"
+    bl_label = "Version up"
+    wf_id: StringProperty(options={"HIDDEN"})
+    which: EnumProperty(items=(("SOURCE", "source", ""), ("OUTPUT", "output", "")), options={"HIDDEN"})
+
+    @classmethod
+    def description(cls, context, props):
+        if props.which == "SOURCE":
+            return ("Version up source: the next render renders the plate fresh into a new source version "
+                    "(after you changed the scene). Earlier sources are kept")
+        return ("Version up output: the next render writes a new output version, from the same source. "
+                "Earlier outputs are kept")
+
+    def execute(self, context):
+        cam = _camera(context)
+        s = _settings(cam, self.wf_id)
+        if s is None:
+            return {"CANCELLED"}
+        try:
+            folder = _take_root(context.scene, cam, WF[self.wf_id])
+        except _Abort:
+            folder = None
+        if self.which == "SOURCE":
+            s.source_version = max(s.source_version, _highest_source(folder) if folder else 0) + 1
+        else:
+            s.output_version = max(s.output_version, _highest_output(folder) if folder else 0) + 1
+        return {"FINISHED"}
+
+
+def _output_take(s):
+    """Versioned workflows: the take of the output version, else the newest take."""
+    return _take(s, s.output_version) or max(s.takes, key=lambda t: t.version, default=None)
+
+
+def _ref_number(ref_name):
+    """'ref3' -> 3 (the image number the model's prompt uses); None for a still with no number."""
+    m = re.search(r"(\d+)$", ref_name)
+    return int(m.group(1)) if m else None
+
+
+class CG_OT_style_ref(_WFOperator, bpy.types.Operator):
+    """Add 'Use image N as style reference.' to the prompt for this reference (the model's own name for it)"""
+    bl_idname = "comfygizmos.style_ref"
+    bl_label = "Style ref"
+    wf_id: StringProperty(options={"HIDDEN"})
+    ref: StringProperty(options={"HIDDEN"})
+
+    def execute(self, context):
+        s = self.settings(context)
+        n = _ref_number(self.ref)
+        if s is None or n is None or not hasattr(s, "k_prompt"):
+            return {"CANCELLED"}
+        line = BLENDER_WORKFLOWS[self.wf_id]["style_refs"].format(n)
+        if line in s.k_prompt:
+            self.report({"INFO"}, "the prompt already says: " + line)
+            return {"CANCELLED"}
+        s.k_prompt = (s.k_prompt.rstrip() + "\n" + line) if s.k_prompt.strip() else line
+        if getattr(s, "ref_" + self.ref) is None:
+            self.report({"WARNING"}, "added to the prompt, but {} has no image yet".format(self.ref))
+        return {"FINISHED"}
+
+
+class CG_OT_send_to(_WFOperator, bpy.types.Operator):
+    """Use the output shown on the camera as another workflow's still on this camera"""
+    bl_idname = "comfygizmos.send_to"
+    bl_label = "Send to"
+    wf_id: StringProperty(options={"HIDDEN"})
+    target: StringProperty(options={"HIDDEN"})
+    ref: StringProperty(options={"HIDDEN"})
+
+    @classmethod
+    def description(cls, context, props):
+        label = WF[props.target]["label"] if props.target in WF else props.target
+        return "Use this output (the output version, else the newest) as {}'s '{}' still on this camera".format(
+            label, props.ref)
+
+    def execute(self, context):
+        cam = _camera(context)
+        s, t = _settings(cam, self.wf_id), _settings(cam, self.target)
+        take = _output_take(s) if s is not None else None
+        if take is None or t is None or not hasattr(t, "ref_" + self.ref):
+            self.report({"ERROR"}, "nothing to send (no output yet, or {} isn't installed)".format(self.target))
+            return {"CANCELLED"}
+        try:
+            img = _load_result(take, cam)
+        except _Abort as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        setattr(t, "ref_" + self.ref, img)
+        self.report({"INFO"}, "{}: '{}' = output v{:03d}".format(WF[self.target]["label"], self.ref, take.version))
         return {"FINISHED"}
 
 
@@ -824,7 +1161,7 @@ class CG_OT_use_refined(_WFOperator, bpy.types.Operator):
 
 
 class CG_OT_to_compositor(_WFOperator, bpy.types.Operator):
-    """Add the shown take to the compositor as an Image node"""
+    """Add the output shown on the camera to the compositor as an Image node"""
     bl_idname = "comfygizmos.to_compositor"
     bl_label = "Add to compositor"
     wf_id: StringProperty(options={"HIDDEN"})
@@ -851,16 +1188,86 @@ class CG_OT_to_compositor(_WFOperator, bpy.types.Operator):
             tree = scene.node_tree
         xs = [n.location.x for n in tree.nodes]
         node = tree.nodes.new("CompositorNodeImage")
-        node.image = img
+        comp_img, inverse = _compositor_image(img, scene)
+        node.image = comp_img
         _sequence_frames(node, take)
         node.label = img.name
-        node.location = (min(xs) - 300 if xs else -300, 0)
-        self.report({"INFO"}, "added '{}' to the compositor".format(img.name))
+        node.location = (min(xs) - 500 if xs else -500, 0)
+        scale = _render_size_scale(tree, node)
+        notes = ["scaled to the render size"] if scale else []
+        if inverse:
+            notes.append("read through the inverse of the {} view".format(scene.view_settings.view_transform))
+            if scene.view_settings.look not in ("None", ""):
+                notes.append("the look '{}' still adds its contrast".format(scene.view_settings.look))
+        self.report({"INFO"}, "added '{}' to the compositor{}".format(
+            img.name, " - " + ", ".join(notes) if notes else ""))
         return {"FINISHED"}
 
 
+COMP_TAG = "comfygizmos_comp"                   # a result's compositor copy: the file it reads
+# the scene's view -> the colour space that undoes it ({} = the display): the result is a display-referred sRGB
+# image, so read this way it comes out of the view transform looking as it does in the file
+VIEW_INVERSE = {"AgX": "AgX Base {}", "Filmic": "Filmic {}", "Khronos PBR Neutral": "Khronos PBR Neutral {}"}
+
+
+def _compositor_image(img, scene):
+    """(image for the compositor's Image node, whether it is read through the view's inverse). The compositor's
+    output goes through the scene's view transform (AgX by default), which would put a second tone curve on the
+    result: dull, low contrast, flat whites. A copy tagged with that view's inverse colour space cancels it
+    (Standard: the plain sRGB image is already right). The plain image stays sRGB for references and Send to."""
+    pattern = VIEW_INVERSE.get(scene.view_settings.view_transform)
+    if pattern is None:
+        return img, False
+    cs = pattern.format(scene.display_settings.display_device)
+    path = os.path.normpath(bpy.path.abspath(img.filepath))
+    copy = next((i for i in bpy.data.images if i.get(COMP_TAG) == path
+                 and i.colorspace_settings.name == cs), None)
+    if copy is None:
+        copy = bpy.data.images.load(path, check_existing=False)
+        copy.source = img.source
+        copy.name = "{} ({})".format(img.name, scene.view_settings.view_transform)
+        copy[COMP_TAG] = path
+        copy[RESULT_TAG] = 1
+        try:
+            copy.colorspace_settings.name = cs
+        except TypeError:                           # not in this OCIO config: the plain one
+            bpy.data.images.remove(copy)
+            return img, False
+    return copy, True
+
+
+def _render_size_scale(tree, image_node):
+    """A Scale node set to Render Size after the Image node: without it the compositor (and the viewport
+    compositor) places the image at its own pixel size, so it is cropped or shifts with the zoom. Blender 5
+    has these as menu sockets, Blender 4 as node properties. Returns the node, or None if it couldn't be set."""
+    scale = tree.nodes.new("CompositorNodeScale")
+    scale.location = (image_node.location.x + 260, image_node.location.y)
+    scale.label = "Render Size"
+    done = False
+    for name, value in (("Type", "Render Size"), ("Frame Type", "Stretch"), ("Interpolation", "Bicubic")):
+        sock = scale.inputs.get(name)
+        if sock is not None and hasattr(sock, "default_value"):
+            try:
+                sock.default_value = value
+                done = done or name == "Type"
+            except (TypeError, ValueError):
+                pass
+    if not done:                                          # Blender 4.x
+        try:
+            scale.space = "RENDER_SIZE"
+            scale.frame_method = "STRETCH"
+            done = True
+        except (AttributeError, TypeError, ValueError):
+            pass
+    if not done:
+        tree.nodes.remove(scale)
+        return None
+    tree.links.new(image_node.outputs[0], scale.inputs[0])
+    return scale
+
+
 class CG_OT_take_settings(_WFOperator, bpy.types.Operator):
-    """Load the settings the shown take was made with (prompt, seed, references ...)"""
+    """Load the settings the shown take was made with (prompt, seed, references, source version ...)"""
     bl_idname = "comfygizmos.take_settings"
     bl_label = "Use this take's settings"
     wf_id: StringProperty(options={"HIDDEN"})
@@ -874,7 +1281,7 @@ class CG_OT_take_settings(_WFOperator, bpy.types.Operator):
         except (AttributeError, OSError, ValueError) as e:
             self.report({"ERROR"}, "no take.json for this take ({})".format(e))
             return {"CANCELLED"}
-        for spec in [k for k, _ in graph.knob_specs(wf, _hide(self.wf_id))] + _position_specs(wf):
+        for spec in [k for k, _ in _specs(self.wf_id)] + _position_specs(wf):
             if spec["name"] not in data.get("values", {}):
                 continue
             val = data["values"][spec["name"]]
@@ -882,6 +1289,8 @@ class CG_OT_take_settings(_WFOperator, bpy.types.Operator):
                 val = str(spec["values"].index(val)) if val in spec["values"] else None
             if val is not None:
                 setattr(s, "k_" + spec["name"], val)
+        if _versioned(self.wf_id) and data.get("source_version"):
+            s.source_version = int(data["source_version"])      # the plate it was made from
         missing = []
         for ref in wf.get("refs", []):
             info = data.get("refs", {}).get(ref["name"])
@@ -889,8 +1298,8 @@ class CG_OT_take_settings(_WFOperator, bpy.types.Operator):
                 setattr(s, "ref_" + ref["name"], None)
                 continue
             img = bpy.data.images.get(info.get("image", "")) or next(
-                (i for i in bpy.data.images if i.filepath and os.path.normpath(bpy.path.abspath(i.filepath)) ==
-                 os.path.normpath(info["path"])), None)
+                (i for i in bpy.data.images if i.filepath and not i.get(BG_TAG) and not i.get(COMP_TAG)
+                 and os.path.normpath(bpy.path.abspath(i.filepath)) == os.path.normpath(info["path"])), None)
             if img is None and os.path.isfile(info["path"]):
                 img = bpy.data.images.load(info["path"], check_existing=True)
             if img is None:
@@ -1034,7 +1443,7 @@ def _draw_workflow(self, context):
     if s is None or cam.type != "CAMERA":
         layout.label(text="Set an active camera")
         return
-    specs = graph.knob_specs(wf, _hide(wf_id))
+    specs = _specs(wf_id)
 
     col = layout.column()
     for spec, advanced in specs:
@@ -1043,15 +1452,26 @@ def _draw_workflow(self, context):
             if spec["name"] == "seed":
                 col.prop(s, "seed_increment")
     clip = _is_clip(wf_id)
+    versioned = _versioned(wf_id)
     if wf.get("refs"):
         box = layout.box()
-        box.label(text="Stills" if clip else "References")
-        for ref in wf["refs"]:
+        show = True
+        if versioned:                               # collapsed by default; the header says how many are set
+            n = sum(1 for r in wf["refs"] if getattr(s, "ref_" + r["name"]) is not None)
+            box.prop(s, "show_refs", icon="TRIA_DOWN" if s.show_refs else "TRIA_RIGHT", emboss=False,
+                     text="References ({} set)".format(n) if n else "References")
+            show = s.show_refs
+        else:
+            box.label(text="Stills" if clip else "References")
+        for ref in wf["refs"] if show else []:
             row = box.row(align=True)
             row.template_ID(s, "ref_" + ref["name"], open="image.open",
                             text=ref["name"] + (" (required)" if ref.get("required") else ""))
             op = row.operator("comfygizmos.ref_from_take", text="", icon="RENDERLAYERS")
             op.wf_id, op.ref = wf_id, ref["name"]
+            if BLENDER_WORKFLOWS[wf_id].get("style_refs") and _ref_number(ref["name"]) is not None:
+                op = row.operator("comfygizmos.style_ref", text="Style ref")
+                op.wf_id, op.ref = wf_id, ref["name"]
             knob = ref.get("position", {}).get("knob")
             if knob and hasattr(s, "k_" + knob):
                 sub = box.row()
@@ -1077,9 +1497,118 @@ def _draw_workflow(self, context):
             if clip:
                 box.prop(s, "max_frames")
 
+    if versioned:                                   # source / output, Render, then how the output is shown
+        _draw_refined(layout, context, s, wf_id)
+        _draw_versions(layout, context, cam, s, wf_id)
+        _draw_status(layout, context, s)
+        _draw_render_button(layout, cam, s, wf_id, clip)
+        _draw_shown_output(layout, cam, s, wf_id)
+        return
+
     row = layout.row()
     row.label(text="layout" if clip else "plate")
     row.prop(s, "plate_mode", expand=True)
+    _draw_render_button(layout, cam, s, wf_id, clip)
+    _draw_status(layout, context, s)
+    _draw_refined(layout, context, s, wf_id)
+    _draw_takes(layout, cam, s, wf_id)
+    _draw_license(layout, context, wf)
+
+
+def _draw_versions(layout, context, cam, s, wf_id):
+    """The Nuke gizmos' source and output versions, each with its Version up button."""
+    wf = WF[wf_id]
+    try:
+        folder = _take_root(context.scene, cam, wf)
+    except _Abort:
+        folder = None
+    box = layout.box()
+    row = box.row()
+    row.label(text="input")
+    row.prop(s, "plate_mode", expand=True)
+
+    row = box.row(align=True)
+    row.prop(s, "source_version")
+    op = row.operator("comfygizmos.version_up", text="Version up source", icon="ADD")
+    op.wf_id, op.which = wf_id, "SOURCE"
+    frame = context.scene.frame_current
+    info = _source_info(_source_pattern(folder, cam, wf, s.source_version), frame) if folder else ""
+    sub = box.row()
+    sub.enabled = False
+    sub.label(text=info or "frame {} not rendered yet - Render renders it first".format(frame),
+              icon="CHECKMARK" if info else "BLANK1")
+    if folder:
+        _thumbnail(box, *_source_thumb(folder, cam, wf, s.source_version, frame))
+
+    row = box.row(align=True)
+    row.prop(s, "output_version")
+    op = row.operator("comfygizmos.version_up", text="Version up output", icon="ADD")
+    op.wf_id, op.which = wf_id, "OUTPUT"
+    if folder and _output_exists(folder, cam, wf, s.output_version):
+        sub = box.row()
+        sub.enabled = False
+        sub.label(text="v{:03d} exists - Render asks before overwriting".format(s.output_version), icon="INFO")
+    if folder:
+        _thumbnail(box, *_output_thumb(folder, cam, wf, s.output_version))
+
+
+_PREVIEWS = None                                  # bpy.utils.previews collection for the thumbnails
+THUMB_SCALE = 10.5                                # x 20 px = 210 px wide
+SOURCE_FILE_RE = re.compile(r"_v(\d+)\.(\d+)\.png$", re.I)
+
+
+def _thumbnail(layout, path, caption):
+    """A thumbnail of the file (reloaded when the file changes), with a caption under it."""
+    if not path or _PREVIEWS is None:
+        return
+    try:
+        key = "{}|{}".format(path, os.path.getmtime(path))
+    except OSError:
+        return
+    if key not in _PREVIEWS:
+        _PREVIEWS.load(key, path, "IMAGE")
+    col = layout.column(align=True)
+    col.template_icon(icon_value=_PREVIEWS[key].icon_id, scale=THUMB_SCALE)
+    sub = col.row()
+    sub.alignment = "CENTER"
+    sub.enabled = False
+    sub.label(text=caption)
+
+
+def _source_thumb(folder, cam, wf, version, frame):
+    """(file, caption): this source version's frame, else the newest source on disk."""
+    cur = _source_pattern(folder, cam, wf, version) % frame
+    if os.path.isfile(cur):
+        return cur, "source v{:03d}, frame {}".format(version, frame)
+    d = folder + "/sources"
+    files = [d + "/" + n for n in (os.listdir(d) if os.path.isdir(d) else []) if SOURCE_FILE_RE.search(n)]
+    if not files:
+        return None, ""
+    newest = max(files, key=os.path.getmtime)
+    m = SOURCE_FILE_RE.search(newest)
+    return newest, "latest: source v{:03d}, frame {}".format(int(m.group(1)), int(m.group(2)))
+
+
+def _output_file(folder, cam, wf, version):
+    d, name = _output_dir(folder, version), _output_name(cam, wf, version)
+    files = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else [])
+                   if n.startswith(name + ".") and n.lower().endswith(".png"))
+    return d + "/" + files[0] if files else None
+
+
+def _output_thumb(folder, cam, wf, version):
+    """(file, caption): this output version's result, else the highest output version that has one."""
+    path = _output_file(folder, cam, wf, version)
+    if path:
+        return path, "output v{:03d}".format(version)
+    for v in range(_highest_output(folder), 0, -1):
+        path = _output_file(folder, cam, wf, v)
+        if path:
+            return path, "latest: output v{:03d}".format(v)
+    return None, ""
+
+
+def _draw_render_button(layout, cam, s, wf_id, clip):
     row = layout.row(align=True)
     row.scale_y = 1.4
     if (cam.name, wf_id) in _JOBS:
@@ -1087,31 +1616,61 @@ def _draw_workflow(self, context):
     else:
         row.operator("comfygizmos.render", icon="RENDER_ANIMATION" if clip else "RENDER_STILL",
                      text="Render clip in ComfyUI" if clip else "Render in ComfyUI").wf_id = wf_id
+
+
+def _draw_status(layout, context, s):
     if s.status:
         _wrapped(layout, context, s.status, icon={"done": "CHECKMARK", "failed": "ERROR", "cancelled": "CANCEL"}
                  .get(s.state, "TIME"))
 
+
+def _draw_refined(layout, context, s, wf_id):
     if s.refined:
         box = layout.box()
-        box.label(text="Refined prompt")
-        _wrapped(box, context, s.refined)
+        box.prop(s, "show_refined", icon="TRIA_DOWN" if s.show_refined else "TRIA_RIGHT", emboss=False,
+                 text="Refined prompt")
+        if s.show_refined:
+            _wrapped(box, context, s.refined)
         box.operator("comfygizmos.use_refined").wf_id = wf_id
 
-    if len(s.takes):
-        box = layout.box()
-        box.prop(s, "shown")
-        bg = _our_background(cam)
-        if bg is not None:
-            row = box.row(align=True)
-            row.prop(bg, "show_background_image", text="show")
-            row.prop(bg, "alpha", text="opacity", slider=True)
-            if not cam.data.show_background_images:
-                box.prop(cam.data, "show_background_images", text="camera backgrounds are off")
-        row = box.row(align=True)
-        row.operator("comfygizmos.to_compositor", icon="NODE_COMPOSITING").wf_id = wf_id
-        row.operator("comfygizmos.open_folder", text="", icon="FILE_FOLDER").wf_id = wf_id
-        box.operator("comfygizmos.take_settings", icon="LOOP_BACK").wf_id = wf_id
 
+def _draw_takes(layout, cam, s, wf_id):
+    if not len(s.takes):
+        return
+    box = layout.box()
+    box.prop(s, "shown")
+    bg = _our_background(cam)
+    if bg is not None:
+        row = box.row(align=True)
+        row.prop(bg, "show_background_image", text="show")
+        row.prop(bg, "alpha", text="opacity", slider=True)
+        if not cam.data.show_background_images:
+            box.prop(cam.data, "show_background_images", text="camera backgrounds are off")
+    row = box.row(align=True)
+    row.operator("comfygizmos.to_compositor", icon="NODE_COMPOSITING").wf_id = wf_id
+    row.operator("comfygizmos.open_folder", text="", icon="FILE_FOLDER").wf_id = wf_id
+    box.operator("comfygizmos.take_settings", icon="LOOP_BACK").wf_id = wf_id
+
+
+def _draw_shown_output(layout, cam, s, wf_id):
+    """Versioned workflows: the output version is the take, so only how it is shown on the camera."""
+    bg = _our_background(cam)
+    if bg is None or not len(s.takes):
+        return
+    box = layout.box()
+    row = box.row(align=True)
+    row.prop(bg, "show_background_image", text="Camera Foreground")
+    row.prop(bg, "alpha", text="opacity", slider=True)
+    if not cam.data.show_background_images:
+        box.prop(cam.data, "show_background_images", text="camera backgrounds are off")
+    box.operator("comfygizmos.to_compositor", icon="NODE_COMPOSITING").wf_id = wf_id
+    for target, ref, label in BLENDER_WORKFLOWS[wf_id].get("send_to", []):
+        if target in WF and models.is_picked(models.read_prefs(), target):
+            op = box.operator("comfygizmos.send_to", text=label, icon="FORWARD")
+            op.wf_id, op.target, op.ref = wf_id, target, ref
+
+
+def _draw_license(layout, context, wf):
     lic = next((u for u in wf.get("usage", []) if u.startswith("License")), "")
     if lic:
         col = layout.column()
@@ -1123,12 +1682,13 @@ def _panel_class(wf_id, wf):
     return type("VIEW3D_PT_comfygizmos_" + wf_id, (bpy.types.Panel,), {
         "bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "ComfyGizmos",
         "bl_label": wf["label"], "bl_parent_id": "VIEW3D_PT_comfygizmos", "wf_id": wf_id, "draw": _draw_workflow,
+        "bl_options": {"DEFAULT_CLOSED"},
     })
 
 
 # --------------------------------------------------------------------------- registration
 
-_STATIC = (CG_Prefs, CG_Take, CG_OT_render, CG_OT_cancel, CG_OT_use_refined, CG_OT_to_compositor,
+_STATIC = (CG_Prefs, CG_Take, CG_OT_render, CG_OT_version_up, CG_OT_style_ref, CG_OT_send_to, CG_OT_cancel, CG_OT_use_refined, CG_OT_to_compositor,
            CG_OT_take_settings, CG_OT_ref_from_take, CG_OT_edit_text, CG_OT_open_folder,
            VIEW3D_PT_comfygizmos)
 
@@ -1139,6 +1699,8 @@ def register():
         _CLASSES.append(cls)
     WF.clear()
     WF.update(graph.load_workflows(WORKFLOW_DIR, BLENDER_WORKFLOWS))
+    for wf_id, wf in WF.items():
+        _add_auto_size(wf_id, wf)
     settings = models.read_prefs()
     for wf_id, wf in WF.items():
         pg = _settings_class(wf_id, wf)
@@ -1150,6 +1712,8 @@ def register():
         panel = _panel_class(wf_id, wf)
         bpy.utils.register_class(panel)
         _CLASSES.append(panel)
+    global _PREVIEWS
+    _PREVIEWS = bpy.utils.previews.new()
     if not bpy.app.timers.is_registered(_tick):
         bpy.app.timers.register(_tick, first_interval=1.0, persistent=True)
 
@@ -1166,3 +1730,7 @@ def unregister():
     for cls in reversed(_CLASSES):
         bpy.utils.unregister_class(cls)
     _CLASSES.clear()
+    global _PREVIEWS
+    if _PREVIEWS is not None:
+        bpy.utils.previews.remove(_PREVIEWS)
+        _PREVIEWS = None

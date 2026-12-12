@@ -1,0 +1,73 @@
+{
+  "100": {
+    "inputs": {
+      "source": "",
+      "frame_mode": "single",
+      "input_colorspace": "ACES - ACES2065-1",
+      "output_colorspace": "Utility - sRGB - Texture",
+      "raw_data": false,
+      "start_frame": 0,
+      "end_frame": 0,
+      "frame_shift": 0,
+      "missing_frames": "black",
+      "edge_mode": "hold",
+      "fps": 0
+    },
+    "class_type": "OCIORead",
+    "_meta": {
+      "title": "Start frame - OCIO Read [single frame]"
+    }
+  },
+  "2": {
+    "class_type": "FalCall",
+    "_meta": {
+      "title": "Kling 4.0 Image to Video (fal)"
+    },
+    "inputs": {
+      "endpoint": "kling/v4/image-to-video",
+      "arguments": "{\n  \"start_image_url\": \"$image_1\",\n  \"middle_image_urls\": [\n    \"$image_2\"\n  ],\n  \"end_image_url\": \"$image_3\",\n  \"prompt\": \"$prompt\",\n  \"duration\": 5,\n  \"resolution\": \"1080p\"\n}",
+      "prompt": "",
+      "seed": 0,
+      "video_fps": 24.0,
+      "upload": "fal storage",
+      "result_key": "video",
+      "timeout_minutes": 30,
+      "image_1": [
+        "100",
+        0
+      ]
+    }
+  },
+  "103": {
+    "inputs": {
+      "profile": "none",
+      "from_colorspace": "Utility - sRGB - Texture",
+      "output_colorspace": "ACES - ACES2065-1",
+      "container": "sequence",
+      "still_format": "exr",
+      "video_codec": "prores_4444",
+      "bit_depth": "16f",
+      "compression": "zip",
+      "auto_range": true,
+      "first_frame": 1,
+      "last_frame": 0,
+      "start_number": 1,
+      "source_start": 1,
+      "raw_data": false,
+      "colorspace_in_name": false,
+      "output_folder": "",
+      "filename": "",
+      "auto_colorspace": false,
+      "fps": 24,
+      "render_nonce": "",
+      "images": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "OCIOWrite",
+    "_meta": {
+      "title": "Write - ACES2065-1 EXR"
+    }
+  }
+}

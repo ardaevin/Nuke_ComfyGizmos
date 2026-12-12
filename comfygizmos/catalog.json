@@ -2,7 +2,9 @@
  "min_comfyui": "0.41.0",
  "node_versions": {
   "TextGenerateV2": "0.44.0",
-  "MiniMaxH3ImageConditioning": "0.45.0"
+  "MiniMaxH3ImageConditioning": "0.45.0",
+  "Ideogram46MagicPrompt": "0.48.0",
+  "Ideogram46Snapback": "0.48.0"
  },
  "models": {
   "ltx-2.5-22b-distilled-transformer-bf16.safetensors": {
@@ -355,6 +357,20 @@
    "size": 336213556,
    "gated": false
   },
+  "ideogram_4.6_int8_convrot.safetensors": {
+   "folder": "diffusion_models",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+   "page": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+   "size": 9588217306,
+   "gated": true
+  },
+  "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "page": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+   "size": 840052936,
+   "gated": true
+  },
   "video_depth_anything_vitl.pth": {
    "folder": "videodepthanything",
    "auto": true
@@ -451,7 +467,10 @@
     "PlateAspectPadGeminiPro",
     "VeoVideoFrames",
     "LTXOutpaintCanvas",
-    "LTXOutpaintRestore"
+    "LTXOutpaintRestore",
+    "FalCall",
+    "NanoBanana3Vertex",
+    "PlateAspectPadNanoBanana3"
    ]
   },
   "audio_fallback": {
@@ -510,10 +529,17 @@
    ]
   },
   {
+   "name": "Ideogram 4.6 (non-commercial)",
+   "workflows": [
+    "ideogram46"
+   ]
+  },
+  {
    "name": "Google (Vertex AI, no local models)",
    "workflows": [
     "nano_banana2",
     "nano_banana_pro",
+    "nano_banana3",
     "veo31_i2v",
     "veo31_r2v",
     "gemini31_pro"
@@ -525,6 +551,12 @@
     "vda_depth",
     "dsine_normals",
     "normalcrafter"
+   ]
+  },
+  {
+   "name": "fal.ai (paid API, no local models)",
+   "workflows": [
+    "kling4_i2v"
    ]
   }
  ]

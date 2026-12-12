@@ -13,6 +13,9 @@ Plate Aspect Pad : for models with a fixed aspect-ratio list (Gemini / Nano Bana
 Veo Video Frames : every frame of a Veo clip (VEO_VIDEO paths) as an IMAGE batch, for OCIO Write.
 Outpaint Canvas / Restore : plate + extensions (plate pixels) -> a /64 working canvas and its mask, and back to
                 the extended frame at plate scale with the plate area exactly at (extend_left, extend_top).
+fal API Call  : any fal.ai model endpoint, arguments as JSON with $image_1 / $video_1 / ... tokens (fal_call.py).
+Nano Banana 3 - Vertex AI : gemini-nano-banana-3 on your own Google Cloud project (nano_banana3.py), plus a
+                Plate Aspect Pad variant with its 14 ratios.
 
 web/plate_path_tokens.js : {plate_dir} / {plate_name} placeholders for OCIO Write's
                 output_folder / filename, filled from the upstream OCIO Read at queue time.
@@ -341,6 +344,23 @@ NODE_DISPLAY_NAME_MAPPINGS = {"LTXPlatePrep": "LTX Plate Prep (local)",
                               "VeoVideoFrames": "Veo Video Frames (local)",
                               "LTXOutpaintCanvas": "LTX Outpaint Canvas (local)",
                               "LTXOutpaintRestore": "LTX Outpaint Restore (local)"}
+
+from .fal_call import NODE_CLASS_MAPPINGS as _FAL_NODES, NODE_DISPLAY_NAME_MAPPINGS as _FAL_NAMES  # noqa: E402
+NODE_CLASS_MAPPINGS.update(_FAL_NODES)
+NODE_DISPLAY_NAME_MAPPINGS.update(_FAL_NAMES)
+
+from .nano_banana3 import NB3_ASPECT_RATIOS, NODE_CLASS_MAPPINGS as _NB3_NODES, \
+    NODE_DISPLAY_NAME_MAPPINGS as _NB3_NAMES  # noqa: E402
+
+
+class PlateAspectPadNanoBanana3(PlateAspectPad):
+    """Pads to the nearest of Nano Banana 3's 14 ratios; its ratio output type is the NB3 node's own list."""
+    RATIOS = [r for r in NB3_ASPECT_RATIOS if r != "auto"]
+    RETURN_TYPES = ("IMAGE", NB3_ASPECT_RATIOS, "INT", "INT", "STRING")
+
+
+NODE_CLASS_MAPPINGS.update(_NB3_NODES, PlateAspectPadNanoBanana3=PlateAspectPadNanoBanana3)
+NODE_DISPLAY_NAME_MAPPINGS.update(_NB3_NAMES, PlateAspectPadNanoBanana3="Plate Aspect Pad - Nano Banana 3 (local)")
 
 WEB_DIRECTORY = "./web"
 

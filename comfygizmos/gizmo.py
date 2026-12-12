@@ -196,7 +196,10 @@ def create(wf_id):
     downstream = [(n, i) for n in (upstream.dependent(nuke.INPUTS, forceEvaluate=False) if upstream else [])
                   for i in range(n.inputs()) if n.input(i) is not None and n.input(i).fullName() == up_name]
     group = nuke.createNode("Group", inpanel=False)
-    group.setName("Comfy_" + wf["suffix"])
+    # Nuke uncollides a name by counting up its trailing digits, so 'NanoBanana3' would become 'NanoBanana4':
+    # give names that end in a version number a '_1' to count instead (Comfy_NanoBanana3_1, _2, ...)
+    base = "Comfy_" + wf["suffix"]
+    group.setName(base + "_1" if base[-1].isdigit() else base)
     group["tile_color"].setValue(TILE_DEFAULT)
     try:
         _build_internals(group, wf)
@@ -311,16 +314,26 @@ def _build_internals(group, wf):
         if not wf.get("no_input"):
             inp = nuke.nodes.Input(name=wf.get("input_name", "Input"))
             inp["number"].setValue(0)
+        src = inp
+        channels = "rgb"
+        if inp is not None and wf.get("mask_input"):
+            # a 'mask' arrow right after the plate: its alpha becomes the plate's alpha in the rendered source
+            mask_in = nuke.nodes.Input(name=wf["mask_input"].get("name", "mask"))
+            mask_in["number"].setValue(1)
+            src = nuke.nodes.Copy(name="MaskToAlpha", inputs=[inp, mask_in], disable=True)
+            src["from0"].setValue("rgba.alpha")
+            src["to0"].setValue("rgba.alpha")
+            channels = "rgba"
         if inp is None:
             pass
         elif wf.get("crop"):                               # the source can be cropped before it is rendered
-            src_crop = nuke.nodes.Crop(name="SourceCrop", inputs=[inp], disable=True)
+            src_crop = nuke.nodes.Crop(name="SourceCrop", inputs=[src], disable=True)
             src_crop["reformat"].setValue(True)          # the cropped area becomes the whole (smaller) frame
             src_crop["crop"].setValue(False)             # no 'black outside': bbox = the box, no 1 px black edge
-            _source_write("SourceWrite", src_crop)
+            _source_write("SourceWrite", src_crop, channels)
         else:
-            _source_write("SourceWrite", inp)
-        number = 0
+            _source_write("SourceWrite", src, channels)
+        number = _ref_offset(wf)
         for ref in wf.get("refs", []):                   # extra arrows: references ('toggle' off = no arrow yet)
             ref_in = None
             if ref.get("toggle", True):
@@ -330,6 +343,7 @@ def _build_internals(group, wf):
             _source_write("SourceWrite_" + ref["name"], ref_in)
         res = nuke.nodes.Read(name="Result")
         _set_enum(res, "localizationPolicy", "off")   # fresh renders, often re-rendered: never a stale local copy
+        raw = res
         if wf.get("crop"):                               # a crop-size result, put back into the full plate frame
             res = _uncrop_nodes(res, "Uncrop")
 
@@ -343,8 +357,11 @@ def _build_internals(group, wf):
             choices = [inp, matte, input_matte]           # 0 = no result yet (pass through)
         elif wf["output"]["kind"] == "normals":
             # 0-1 encoded normals -> -1..1 vectors, or the file as written
-            decoded = _decode_normals(res)
+            # (cropped: decoded before the uncrop, so the black outside the crop stays 0, not -1)
+            decoded = _decode_normals(raw if wf.get("crop") else res)
             decoded.setName("DecodeNormals")
+            if wf.get("crop"):
+                decoded = _uncrop_nodes(decoded, "UncropDecoded")
             choices = [inp, decoded, res]
         elif wf["output"]["kind"] == "text":
             choices = [inp]                               # a text reply: the plate just passes through
@@ -404,10 +421,36 @@ def _decode_normals(inp):
     return expr
 
 
-def _source_write(name, inp):
+def _ref_offset(wf):
+    """Ref arrows start after the plate - and after the 'mask' arrow when the manifest has one."""
+    return 1 if wf.get("mask_input") and not wf.get("no_input") else 0
+
+
+def _mask_on(group, wf):
+    """The manifest 'mask_input' arrow is connected."""
+    if not wf.get("mask_input"):
+        return False
+    node = group.node(wf["mask_input"].get("name", "mask"))
+    return node is not None and group.input(int(node["number"].value())) is not None
+
+
+def _open_count(group, wf):
+    """Manifest 'open_count' {knob, values}: with that knob on one of these values the number of result frames is
+    only known afterwards (Nano Banana 3 layers)."""
+    spec = wf.get("open_count")
+    if not spec or "wf_" + spec["knob"] not in group.knobs():
+        return False
+    val = _knob_value(group["wf_" + spec["knob"]])
+    knob = next((k for k in wf.get("knobs", []) if k["name"] == spec["knob"]), {})
+    if knob.get("labels") and val in knob["labels"]:
+        val = knob["values"][knob["labels"].index(val)]
+    return val in spec["values"]
+
+
+def _source_write(name, inp, channels="rgb"):
     """Disabled EXR Write used to render an input that can't be sent as-is."""
     src = nuke.nodes.Write(name=name, inputs=[inp] if inp is not None else [], file_type="exr", disable=True)
-    src["channels"].setValue("rgb")
+    src["channels"].setValue(channels)
     src["datatype"].setValue("16 bit half")
     _set_enum(src, "compression", "Zip (1 scanline)")
     return src
@@ -689,11 +732,12 @@ def _sync_ref_inputs(group):
                     write.setInput(0, node)
             elif ref not in wanted and node is not None:
                 nuke.delete(node)
-        for number, ref in enumerate(wanted, 1):         # keep the arrows in manifest order after the plate
+        first = 1 + _ref_offset(wf)
+        for number, ref in enumerate(wanted, first):     # keep the arrows in manifest order after the plate
             group.node(ref["name"])["number"].setValue(number)
     finally:
         group.end()
-    for number, ref in enumerate(wanted, 1):
+    for number, ref in enumerate(wanted, first):
         group.setInput(number, upstream.get(ref["name"]))
 
 
@@ -864,9 +908,13 @@ def _apply_no_plate(prompt, wf, group):
         prompt[t["node"]]["inputs"][t["input"]] = t["value"]
     for t in spec.get("unlink", []):
         prompt[t["node"]]["inputs"].pop(t["input"], None)
+    for t in spec.get("relink", []):                     # e.g. the sampler's latent from an empty latent instead
+        prompt[t["node"]]["inputs"][t["input"]] = list(t["from"])
     for nid in spec.get("remove", []):
         prompt.pop(nid, None)
     prompt[wf["write"]["node"]]["inputs"]["images"] = list(spec["write_images"])
+    if spec.get("write_alpha"):
+        prompt[wf["write"]["node"]]["inputs"]["alpha"] = list(spec["write_alpha"])
     return " ".join(["text to image"] + values)
 
 
@@ -1260,7 +1308,10 @@ def _prepare(group, mode="render"):
     typed = _clean_name(_knob_value(group["cg_name"])) if "cg_name" in group.knobs() else ""
     read = _direct_read(group)
     crop_on = _crop_on(group) and not no_plate
-    if read is not None and crop_on:                       # cropping: even a plain Read is rendered first
+    mask_on = _mask_on(group, wf) and not no_plate
+    if group.node("MaskToAlpha") is not None:
+        group.node("MaskToAlpha")["disable"].setValue(not mask_on)
+    if read is not None and (crop_on or mask_on):          # cropping / a mask: even a plain Read is rendered first
         base = typed or plate_name(_read_path(read))
         read, src_path, nuke_cs, raw = None, None, None, False
     elif read is not None:
@@ -1270,7 +1321,7 @@ def _prepare(group, mode="render"):
         raw = bool(read["raw"].value())
         nuke_cs = "" if raw else read["colorspace"].value()
         base = typed or plate_name(src_path)
-    elif not crop_on:
+    elif not (crop_on or mask_on):
         if not typed and send != "none" and not no_plate:
             raise _Abort("fill in 'Name' at the top - it is needed when the input is not a plain Read")
         src_path, nuke_cs, raw, base = None, None, False, typed or "Prompt"
@@ -1336,6 +1387,10 @@ def _prepare(group, mode="render"):
     extend_note, extend_offset = _apply_extend(prompt, wf, group)
     if extend_note:
         notes.append(extend_note)
+    if wf.get("mask_input") and not mask_on:              # no mask connected: inputs that only take the mask
+        for t in wf["mask_input"].get("unlink_when_off", []):
+            if t["node"] in prompt:
+                prompt[t["node"]]["inputs"].pop(t["input"], None)
     if no_plate:
         notes.append(_apply_no_plate(prompt, wf, group))
     grid_note = _apply_frame_grid(prompt, wf, count)
@@ -1361,6 +1416,10 @@ def _prepare(group, mode="render"):
             prompt[t["node"]]["inputs"][t["input"]] = round(n / clip_fps, 2)
         prompt[wf["write"]["node"]]["inputs"].update(
             {"first_frame": out_first, "last_frame": out_last, "start_number": out_first, "source_start": out_first})
+    # a result whose frame count is only known afterwards (Nano Banana 3 layers: one frame per layer)
+    open_last = _open_count(group, wf)
+    if open_last:
+        prompt[wf["write"]["node"]]["inputs"]["last_frame"] = 0          # 0 = write every image that comes back
 
     if _is_text(wf):                                      # a text reply: no images come back
         _apply_media(prompt, wf, send, count)
@@ -1419,6 +1478,8 @@ def _prepare(group, mode="render"):
     job = {"group": group.fullName(), "host": host, "prompt_id": prompt_id, "result": result,
            "first": out_first, "last": out_last, "colorspace": "raw" if out_raw else out_cs,
            "started": time.time(), "notes": "; ".join(notes), "crop": crop, "offset": extend_offset}
+    if open_last:
+        job["open_last"] = wf["write"]["node"]
     if refining:
         job["enhancer_node"] = enh["output_node"]           # show what the enhancer made of the prompt
     job.update({"watcher": watcher, "client_id": watcher.client_id, "write_node": wf["write"]["node"],
@@ -1962,8 +2023,26 @@ def _fill_graph(wf, group, src_path, raw, comfy_cs, first, last, out_dir, stem, 
         elif spec["type"] == "choice" and spec.get("labels"):
             val = spec["values"][spec["labels"].index(val)]
         for target in spec.get("targets") or [{"node": spec["node"], "input": spec["input"]}]:
-            prompt[target["node"]]["inputs"][target["input"]] = val      # one knob may drive several nodes
+            tval = target["map"].get(str(val), val) if "map" in target else val   # per-target value (a mode)
+            if target.get("json_key"):               # one field of a JSON text input (fal API Call's arguments)
+                _set_json_key(prompt[target["node"]]["inputs"], target["input"], target["json_key"], tval)
+            else:
+                prompt[target["node"]]["inputs"][target["input"]] = tval     # one knob may drive several nodes
+    nonce = wf.get("nonce")
+    if nonce:                                        # a model without a seed: a new value makes ComfyUI call again
+        prompt[nonce["node"]]["inputs"][nonce["input"]] = int(uuid.uuid4().int % 0x7FFFFFFF) + 1
     return prompt
+
+
+def _set_json_key(inputs, name, key, val):
+    """Set 'a.b' in the JSON text of inputs[name], keeping the rest (manifest knob target 'json_key')."""
+    data = json.loads(inputs.get(name) or "{}")
+    obj = data
+    parts = key.split(".")
+    for part in parts[:-1]:
+        obj = obj.setdefault(part, {})
+    obj[parts[-1]] = val
+    inputs[name] = json.dumps(data, indent=2)
 
 
 def _apply_media(prompt, wf, send, count):
@@ -2228,6 +2307,12 @@ def _finish(job, error, outputs=None):
                     if text else "prompt enhancer finished but returned no text")
         _set_state(node, "refined" if text else "failed")
         return
+    if job.get("open_last"):                              # as many frames as the Write says it wrote
+        try:
+            count = int(((outputs or {}).get(job["open_last"]) or {}).get("count", ["1"])[0])
+        except (TypeError, ValueError):
+            count = 1
+        job["last"] = job["first"] + max(1, count) - 1
     missing = [f for f in range(job["first"], job["last"] + 1) if not os.path.isfile(job["result"] % f)]
     if missing:
         _set_status(node, "finished, but {} frame(s) are missing in {}".format(
@@ -2354,8 +2439,10 @@ def load_result(group):
     _set_read_colorspace(res, _result_cs(group))
     _set_straight_alpha(res, workflows().get(group["cg_workflow"].value(), {}))
     _apply_hold(group, res)
-    if group.node("Uncrop_Move") is not None:            # crop-size result -> back into the plate frame
-        set_uncrop(group.node("Uncrop_Reformat"), group.node("Uncrop_Move"), _knob_value(group["cg_result_crop"]))
+    for prefix in ("Uncrop", "UncropDecoded"):           # crop-size result -> back into the plate frame
+        if group.node(prefix + "_Move") is not None:
+            set_uncrop(group.node(prefix + "_Reformat"), group.node(prefix + "_Move"),
+                       _knob_value(group["cg_result_crop"]))
     res["on_error"].setValue("black")
     # Read straight from disk: with localization on (e.g. an auto-localized network drive), a re-render of the same
     # version keeps showing the old local copy and 'reload' doesn't re-copy it. Also fixes nodes made earlier.
@@ -2464,6 +2551,7 @@ def read_output(group):
         nuke.message("{}: nothing rendered yet.".format(group.name()))
         return None
     first, last = int(group["cg_result_first"].value()), int(group["cg_result_last"].value())
+    n_frames = last - first + 1
     wf = workflows().get(group["cg_workflow"].value(), {})
     parent = nuke.toNode(group.fullName().rpartition(".")[0]) if "." in group.fullName() else nuke.root()
     with parent:
@@ -2483,13 +2571,19 @@ def read_output(group):
         _refresh_localization(read)                  # keeps your localization policy, but never a stale copy
         last = read
         crop_info = _knob_value(group["cg_result_crop"]) if "cg_result_crop" in group.knobs() else ""
+        kind = wf.get("output", {}).get("kind")
+        if crop_info and kind == "normals":
+            # decode first: the black the crops add outside the area stays 0 (decoded after, it would be -1)
+            last = _decode_normals(read)
         if crop_info:
             # crop-size result: Read -> Crop -> Undo crop (back to the plate, as undoCrop.py does) [-> Shuffle]
             x, y, _r, _t, pw, ph = [float(v) for v in crop_info.split()]
-            crop = nuke.nodes.Crop(inputs=[read])
+            if last is not read:
+                last.setXYpos(read.xpos(), read.ypos() + 120)
+            crop = nuke.nodes.Crop(inputs=[last])
             crop["box"].setValue([0, 0, read.width(), read.height()])
             crop["crop"].setValue(True)                    # black outside (set explicitly: knob defaults may differ)
-            crop.setXYpos(read.xpos(), read.ypos() + 120)
+            crop.setXYpos(read.xpos(), last.ypos() + (120 if last is read else 50))
             undo = nuke.nodes.Crop(inputs=[crop])
             undo["reformat"].setValue(True)
             undo["crop"].setValue(False)
@@ -2520,6 +2614,21 @@ def read_output(group):
         elif wf.get("output", {}).get("kind") == "normals":  # DSINE: Read -> decode
             last = _decode_normals(read)
             last.setXYpos(read.xpos(), read.ypos() + 120)
+        holds = []
+        if _single(wf) and n_frames > 1:
+            # layers (Nano Banana 3): frame k = layer k, back to front -> FrameHolds merged over each other
+            src, stack = last, None
+            for i in range(n_frames):
+                fh = nuke.nodes.FrameHold(inputs=[src])
+                fh["first_frame" if "first_frame" in fh.knobs() else "firstFrame"].setValue(first + i)
+                fh["label"].setValue("layer {}{}".format(i + 1, " (background)" if i == 0 else ""))
+                if stack is None:
+                    stack = fh
+                    continue
+                stack = nuke.nodes.Merge2(inputs=[stack, fh])        # B = the layers so far, A = this one (over)
+                stack["label"].setValue("layer {} over".format(i + 1))
+                holds.append((fh, stack))
+            last = stack
         off = wf.get("output", {}).get("offset")
         if off:                                           # outpaint: canvas grew left / down -> align to the plate
             tr = nuke.nodes.Transform(inputs=[last])
@@ -2537,6 +2646,8 @@ def read_output(group):
         while chain[0].fullName() != read.fullName() and chain[0].input(0) is not None:
             chain.insert(0, chain[0].input(0))
         _stack_below(group, chain)
+        for fh, merge in holds:                           # each layer's FrameHold left of the Merge it feeds
+            fh.setXYpos(merge.xpos() - 150, merge.ypos())
         last.setSelected(True)
     return read
 

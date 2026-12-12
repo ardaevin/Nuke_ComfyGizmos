@@ -8,6 +8,7 @@
     "Softer than DSINE (the model works at 'resolution', 1024 by default, and is scaled back to plate size), but far less flicker. Use DSINE for stills.",
     "Flicker: raise 'window', or set 'step' below 'window' so the windows overlap. Out of memory: lower 'resolution' first, then 'window', then 'decode chunk'.",
     "Output: 0-1 encoded normals; the node shows them decoded to -1..1.",
+    "Crop: tick 'crop' and move the box in the viewer to send only that area (more model resolution on the subject). The result is put back into the full plate frame; outside the area the normals are 0.",
     "highlights: what the model sees. 'clip' (default) cuts at 1 and keeps shadows open. 'roll off' compresses highlights but crushes deep shadows.",
     "First run downloads NormalCrafter (4.2 GB) and parts of Stable Video Diffusion XT (1.2 GB, gated: accept it on Hugging Face and log in first).",
     "License (checked 2026-11): NormalCrafter weights Apache-2.0; they run on Stable Video Diffusion XT, which is under the Stability AI Community License (commercial use free under USD 1M annual revenue)."
@@ -16,6 +17,9 @@
   "suffix": "NormalCrafter",
   "input_name": "plate",
   "max_frames": 300,
+  "crop": {
+    "default": false
+  },
   "read": {
     "node": "1"
   },

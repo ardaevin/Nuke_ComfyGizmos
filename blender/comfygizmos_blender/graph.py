@@ -61,7 +61,7 @@ def build_prompt(folder, wf, values, plate, frame, fps, out_dir, out_name, refs,
         if spec["type"] == "bool":
             val = bool(val) != bool(spec.get("invert"))       # invert: the node's switch means the opposite
         for t in spec.get("targets") or [{"node": spec["node"], "input": spec["input"]}]:
-            prompt[t["node"]]["inputs"][t["input"]] = val
+            prompt[t["node"]]["inputs"][t["input"]] = t["map"].get(str(val), val) if "map" in t else val
 
     read_id, write_id = wf["read"]["node"], wf["write"]["node"]
     end = frame if last is None else last
@@ -79,6 +79,8 @@ def build_prompt(folder, wf, values, plate, frame, fps, out_dir, out_name, refs,
         "from_colorspace": TEX, "output_colorspace": TEX, "fps": float(fps),
     })
 
+    for t in (wf.get("mask_input") or {}).get("unlink_when_off", []):   # Blender never sends the Nuke mask arrow
+        prompt[t["node"]]["inputs"].pop(t["input"], None)
     _bypass_refs(prompt, wf, refs)
     base = copy.deepcopy(prompt[read_id])                    # each reference = a copy of the plate's Read
     for ref in refs:
@@ -94,10 +96,43 @@ def build_prompt(folder, wf, values, plate, frame, fps, out_dir, out_name, refs,
             node["inputs"]["input_colorspace"] = ref["cs"]
         prompt[nid] = node
         for t in spec.get("targets", []):
-            prompt[t["node"]]["inputs"][t["input"]] = [nid, 0]
+            src = [nid, 0]
+            via = t.get("via")                               # a copy of this graph node in between (a downscale)
+            if via and via in prompt:
+                vid = "{}_{}".format(nid, via)
+                prompt[vid] = copy.deepcopy(prompt[via])
+                prompt[vid]["inputs"]["image"] = src
+                src = [vid, 0]
+            prompt[t["node"]]["inputs"][t["input"]] = src
         for t in spec.get("flags", []):                      # switches that turn the ref's branch on
             prompt[t["node"]]["inputs"][t["input"]] = t.get("value", True)
     return prompt
+
+
+def apply_size(prompt, wf, values, plate_w, plate_h):
+    """Manifest 'size' (as the Nuke gizmos' _apply_size): the model's work size from a megapixels knob (or a long
+    edge) at the plate's aspect, rounded to a multiple; plate_* targets get the plate size to scale back to.
+    Returns 'WxH' or ''."""
+    spec = wf.get("size")
+    if not spec:
+        return ""
+    pw, ph = float(plate_w), float(plate_h)
+    m = int(spec.get("multiple", 32))
+    scale = int(spec.get("output_scale", 1))
+    if spec.get("long_edge_knob"):
+        edge = float(values[spec["long_edge_knob"]]) / scale
+        w = max(m, int(round(edge * min(1.0, pw / ph) / m)) * m)
+        h = max(m, int(round(edge * min(1.0, ph / pw) / m)) * m)
+    else:
+        area = float(values[spec.get("megapixels_knob", "megapixels")]) * 1000000.0
+        w = max(m, int(round((area * pw / ph) ** 0.5 / m)) * m)
+        h = max(m, int(round((area * ph / pw) ** 0.5 / m)) * m)
+    for key, value in (("width", w), ("height", h), ("plate_width", int(pw)), ("plate_height", int(ph)),
+                       ("aspect_text", "{}x{}".format(w, h))):
+        for t in spec.get(key, []):
+            if t["node"] in prompt:
+                prompt[t["node"]]["inputs"][t["input"]] = value
+    return "{}x{}".format(w * scale, h * scale)
 
 
 def _bypass_refs(prompt, wf, refs):

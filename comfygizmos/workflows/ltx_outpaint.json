@@ -9,7 +9,7 @@
     "refine prompt: the local Gemma enhancer rewrites your text first. It does NOT see the plate, so with an empty prompt it invents a scene - leave it off unless you wrote a prompt.",
     "Plate + extensions are fitted into a 1920x1088 working canvas (advanced: max working canvas) and scaled back to plate pixels, so the new area is softer than the plate (about 0.44x for a 4K plate).",
     "The blend also regenerates the plate next to the new area (about 150-180 px at 1920 wide, see advanced: blend dilation) and shifts the whole frame slightly: Merge the original plate back over its area.",
-    "Output: the whole bigger frame; Bring in output adds a Transform that lines it up with the plate.",
+    "Output: the whole bigger frame in plate pixels. Bring in output adds just a Read; the plate sits inside it where the extend area box put it.",
     "highlights: 'roll off' (default) compresses values above 1 going in: highlights return approximate, saturated colours shift, deep shadows are crushed and new near-whites come back hot. 'clip' cuts at 1 and keeps shadows open.",
     "License (checked 2026-11): LTX-2.x Community - commercial use is free under $10M annual revenue (affiliates count); above that needs a paid license. Generated content must be disclosed as machine-generated when distributed."
   ],
@@ -33,8 +33,7 @@
     "kind": "image",
     "colorspace": "ACES - ACES2065-1",
     "convert": true,
-    "tooltip": "LTX works on display-referred images, so highlights are rolled off or clipped (see the highlights knob). The result is the whole extended frame in plate pixels.",
-    "offset": {"extend_area": true}
+    "tooltip": "LTX works on display-referred images, so highlights are rolled off or clipped (see the highlights knob). The result is the whole extended frame in plate pixels."
   },
   "knobs": [
     {"name": "extend_area", "label": "extend area", "type": "bbox", "tooltip": "With the panel open, drag this box outside the plate in the viewer: the plate stays put and the area between the plate and the box is generated. It starts as the whole plate, which adds nothing, and a side pulled inside the plate adds nothing either. In plate pixels."},

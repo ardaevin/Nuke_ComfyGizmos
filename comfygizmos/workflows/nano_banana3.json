@@ -1,0 +1,406 @@
+{
+  "id": "nano_banana3",
+  "label": "Nano Banana 3",
+  "description": "Gemini Nano Banana 3 on one frame: edit by a text prompt (up to 13 reference images), a transparent element, the frame split into layers, a masked edit, or an upscale. Paid Google Vertex AI call per render, billed to your Google Cloud project. Output: EXR with alpha, at plate size (upscale: bigger). With no plate connected, it makes a new image from the prompt.",
+  "usage": [
+    "Nano Banana 3 on one frame. 'mode' picks what it does:",
+    "  edit - change the frame by the prompt (refs = images 2-14). No plate = text to image.",
+    "  transparent - an isolated element with real alpha (it draws a new subject; it is not a matte of the plate).",
+    "  layers - the frame split back to front: an opaque clean background (gaps filled in) + transparent layers. List them in 'layers' (e.g. 'car, person'). Bring in output builds FrameHold > Merge over, one per layer; in the node, frame +1, +2 ... show the next layers.",
+    "  mask edit - only the white of the 'mask' arrow is changed (a Roto / any alpha), the rest stays. Works at up to ~2K (bigger plates are scaled down to send - use crop for detail).",
+    "  upscale - no prompt; the frame comes back at 2K / 4K / 8K ('image size') and stays that big. Turn crop off.",
+    "Pick the frame with 'frame' (Set to current frame) - only that frame is sent.",
+    "The plate is image 1, ref2-ref14 are images 2-14 - connect them without gaps and name them by number. ref2-ref6 are always there; tick ref7-ref14 to add their arrows.",
+    "Crop: tick 'crop' and move the box in the viewer to send only that area (more detail on small fixes).",
+    "thinking: how much the model plans before it draws. 'high' for complex edits and layers, 'minimal' for quick simple ones.",
+    "Paid Google Vertex AI call per render (layers: each layer is billed as an image). It regenerates the whole frame - comp back only what changed.",
+    "highlights: 'roll off' (default) compresses values above 1 going in: highlights return approximate, saturated colours shift, deep shadows are crushed and new near-whites come back hot. 'clip' cuts at 1 and keeps shadows open.",
+    "Text to image: connect nothing to 'plate'. Pick 'aspect ratio' ('auto' lets the model choose from the prompt) and 'image size'; the result stays at the model's own size. Refs still work and count from image 1. 'crop' is ignored.",
+    "Needs the bundled 'Nano Banana 3 - Vertex AI (local)' node and Google Cloud credentials (gcloud auth application-default login), as the other Google gizmos.",
+    "License (checked 2026-11): Google API terms - commercial use is allowed. Google doesn't claim your outputs, but may generate similar content for others. On the free tier Google can use prompts and outputs and human reviewers may see them, so don't send client plates there."
+  ],
+  "api": "nano_banana3.api.json",
+  "suffix": "NanoBanana3",
+  "frames": "single",
+  "input_name": "plate",
+  "read": {
+    "node": "6"
+  },
+  "write": {
+    "node": "7"
+  },
+  "crop": {
+    "default": false
+  },
+  "no_plate": {
+    "remove": [
+      "6",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12"
+    ],
+    "unlink": [
+      {
+        "node": "2",
+        "input": "image1"
+      },
+      {
+        "node": "2",
+        "input": "mask"
+      }
+    ],
+    "set": [
+      {
+        "knob": "aspect_ratio",
+        "node": "2",
+        "input": "aspect_ratio"
+      }
+    ],
+    "write_images": [
+      "2",
+      0
+    ],
+    "write_alpha": [
+      "2",
+      1
+    ]
+  },
+  "refs": [
+    {
+      "name": "ref2",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image2"
+        }
+      ]
+    },
+    {
+      "name": "ref3",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image3"
+        }
+      ]
+    },
+    {
+      "name": "ref4",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image4"
+        }
+      ]
+    },
+    {
+      "name": "ref5",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image5"
+        }
+      ]
+    },
+    {
+      "name": "ref6",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image6"
+        }
+      ]
+    },
+    {
+      "name": "ref7",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image7"
+        }
+      ],
+      "label": "ref7",
+      "toggle": false
+    },
+    {
+      "name": "ref8",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image8"
+        }
+      ],
+      "label": "ref8",
+      "toggle": false
+    },
+    {
+      "name": "ref9",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image9"
+        }
+      ],
+      "label": "ref9",
+      "toggle": false
+    },
+    {
+      "name": "ref10",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image10"
+        }
+      ],
+      "label": "ref10",
+      "toggle": false
+    },
+    {
+      "name": "ref11",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image11"
+        }
+      ],
+      "label": "ref11",
+      "toggle": false
+    },
+    {
+      "name": "ref12",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image12"
+        }
+      ],
+      "label": "ref12",
+      "toggle": false
+    },
+    {
+      "name": "ref13",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image13"
+        }
+      ],
+      "label": "ref13",
+      "toggle": false
+    },
+    {
+      "name": "ref14",
+      "targets": [
+        {
+          "node": "2",
+          "input": "image14"
+        }
+      ],
+      "label": "ref14",
+      "toggle": false
+    }
+  ],
+  "output": {
+    "kind": "image",
+    "colorspace": "ACES - ACES2065-1",
+    "convert": true,
+    "tooltip": "RGBA EXR, alpha unpremultiplied in the file (the Read premultiplies). Nano Banana 3 works on display-referred images, so highlights are rolled off or clipped (see highlights), and it regenerates the whole frame. Comp back only where it changed.",
+    "straight_alpha": true
+  },
+  "knobs": [
+    {
+      "name": "prompt",
+      "label": "prompt",
+      "type": "multiline",
+      "default": "",
+      "node": "2",
+      "input": "prompt",
+      "tooltip": "The edit instruction. The plate is the first image; ref2-ref14 are images 2-14. With no plate: describe the image, and refs count from image 1."
+    },
+    {
+      "name": "mode",
+      "label": "mode",
+      "type": "choice",
+      "values": [
+        "edit",
+        "transparent",
+        "layers",
+        "mask edit",
+        "upscale"
+      ],
+      "labels": [
+        "edit / generate",
+        "transparent",
+        "layers",
+        "mask edit",
+        "upscale"
+      ],
+      "default": "edit",
+      "targets": [
+        {
+          "node": "2",
+          "input": "mode"
+        },
+        {
+          "node": "10",
+          "input": "output_size",
+          "map": {
+            "edit": "plate size",
+            "transparent": "plate size",
+            "layers": "plate size",
+            "mask edit": "plate size",
+            "upscale": "keep upscale"
+          }
+        },
+        {
+          "node": "12",
+          "input": "output_size",
+          "map": {
+            "edit": "plate size",
+            "transparent": "plate size",
+            "layers": "plate size",
+            "mask edit": "plate size",
+            "upscale": "keep upscale"
+          }
+        }
+      ],
+      "tooltip": "edit / generate: change the frame by the prompt (no plate: text to image). transparent: an isolated element on a transparent background. layers: the frame split into an opaque background + transparent layers (see 'layers'). mask edit: only the white of the 'mask' arrow changes (up to ~2K). upscale: no prompt, the frame at 'image size' (2K/4K/8K), kept that big - turn crop off."
+    },
+    {
+      "name": "layers",
+      "label": "layers",
+      "type": "string",
+      "default": "",
+      "node": "2",
+      "input": "layers",
+      "tooltip": "layers mode: the foreground layers, back to front, comma separated, e.g. 'buildings, car, person'. The clean background is always layer 1. Empty = the model picks. The prompt can add instructions."
+    },
+    {
+      "name": "image_size",
+      "label": "image size",
+      "type": "choice",
+      "values": [
+        "1K",
+        "2K",
+        "4K",
+        "8K"
+      ],
+      "default": "4K",
+      "node": "2",
+      "input": "image_size",
+      "tooltip": "Resolution Nano Banana 3 renders at. The result is scaled back to plate size (upscale: kept at this size; 1K counts as 2K). Bigger costs more. 8K (~67 MP) is slow - minutes. Ignored by mask edit (it returns the sent size). With no plate, this is the final size."
+    },
+    {
+      "name": "aspect_ratio",
+      "label": "aspect ratio",
+      "type": "choice",
+      "values": [
+        "auto",
+        "1:1",
+        "3:2",
+        "2:3",
+        "3:4",
+        "4:3",
+        "4:5",
+        "5:4",
+        "9:16",
+        "16:9",
+        "21:9",
+        "1:4",
+        "4:1",
+        "1:8",
+        "8:1"
+      ],
+      "default": "16:9",
+      "tooltip": "Text to image only, with no plate connected ('auto' = the model picks from the prompt). Greyed out with a plate, which sets the aspect itself."
+    },
+    {
+      "name": "thinking",
+      "label": "thinking",
+      "type": "choice",
+      "values": [
+        "MINIMAL",
+        "MEDIUM",
+        "HIGH"
+      ],
+      "labels": [
+        "minimal",
+        "medium",
+        "high"
+      ],
+      "default": "MEDIUM",
+      "node": "2",
+      "input": "thinking_level",
+      "tooltip": "How much Nano Banana 3 plans before it draws. medium = Google's default; high for complex, multi-part edits (slower, costs a little more); minimal for quick simple ones. There is no temperature or seed: Nano Banana 3 refuses them, so every render differs."
+    },
+    {
+      "name": "highlights",
+      "label": "highlights",
+      "type": "choice",
+      "values": [
+        "Utility - sRGB - Texture",
+        "Output - sRGB"
+      ],
+      "labels": [
+        "clip",
+        "roll off"
+      ],
+      "default": "Output - sRGB",
+      "targets": [
+        {
+          "node": "6",
+          "input": "output_colorspace"
+        },
+        {
+          "node": "7",
+          "input": "from_colorspace"
+        }
+      ],
+      "tooltip": "roll off (default): the plate and refs go in through ACES Output - sRGB and the result comes back through its inverse, so highlights are compressed instead of cut. Highlights come back approximate, saturated colours shift, deep shadows are crushed, and new near-white pixels come back hot (display 0.98 = about 7, 1.0 = about 16). clip: values above 1 reach the model as 1 (colorimetric), shadows stay open. Comp only the changed area. With no plate, it only sets how the result comes back, and how refs go in."
+    },
+    {
+      "name": "advanced",
+      "label": "advanced",
+      "type": "group"
+    },
+    {
+      "name": "system_instruction",
+      "label": "system instruction",
+      "type": "multiline",
+      "default": "",
+      "node": "2",
+      "input": "system_instruction",
+      "tooltip": "Optional standing instruction for every render, e.g. 'keep the camera framing and lighting unchanged'."
+    },
+    {
+      "name": "gcp_project",
+      "label": "GCP project",
+      "type": "string",
+      "default": "",
+      "env_fallback": "GOOGLE_CLOUD_PROJECT",
+      "node": "2",
+      "input": "gcp_project_id",
+      "tooltip": "Google Cloud project billed for the Vertex AI call. Empty = the GOOGLE_CLOUD_PROJECT environment variable. Set your own default in ~/.nuke/comfygizmos_prefs.json: {\"knob_defaults\": {\"nano_banana3\": {\"gcp_project\": \"your-project\"}}}"
+    },
+    {
+      "name": "timeout",
+      "label": "timeout (min)",
+      "type": "int",
+      "default": 15,
+      "node": "2",
+      "input": "timeout_minutes",
+      "tooltip": "How long to wait for Google. 8K and layer sets can take minutes."
+    }
+  ],
+  "mask_input": {
+    "name": "mask"
+  },
+  "open_count": {
+    "knob": "mode",
+    "values": [
+      "layers"
+    ]
+  }
+}

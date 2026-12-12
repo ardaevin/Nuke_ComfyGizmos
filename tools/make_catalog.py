@@ -20,6 +20,7 @@ QWEN = "Comfy-Org/Qwen-Image-2.1"
 H3 = "Comfy-Org/MiniMax-H3"
 H3I = "Comfy-Org/MiniMax-H3-Image"
 FLUX = "black-forest-labs/flux-3-image-klein-comfy"
+IDEO = "ideogram-ai/Ideogram-4.6-dev-Comfy"     # gated, non-commercial licence
 
 # file name the workflows use -> (models sub-folder, HF repo, path in the repo). repo None = no public source
 # known: the installer lists it to get by hand. "auto" = the node pack downloads it on first use.
@@ -111,6 +112,10 @@ SOURCES = {
     "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors":
         ("text_encoders", FLUX, "text_encoders/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"),
     "flux2-vae.safetensors": ("vae", "Comfy-Org/flux2-dev", "split_files/vae/flux2-vae.safetensors"),
+    "ideogram_4.6_int8_convrot.safetensors":
+        ("diffusion_models", IDEO, "diffusion_models/ideogram_4.6_int8_convrot.safetensors"),
+    "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors":
+        ("loras", IDEO, "loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"),
     # downloaded by their node pack on first use
     "video_depth_anything_vitl.pth": ("videodepthanything", "auto", None),
 }
@@ -157,7 +162,8 @@ PACKS = {
                                "pip": ["timm"]},                  # DSINE imports timm; not in requirements.txt
     "ltx_plate_tools": {"bundled": True, "nodes": ["LTXPlatePrep", "LTXPlateRestore", "PlateAspectPad",
                                                      "PlateAspectPadGeminiPro", "VeoVideoFrames", "LTXOutpaintCanvas",
-                                                     "LTXOutpaintRestore"]},
+                                                     "LTXOutpaintRestore", "FalCall", "NanoBanana3Vertex",
+                                                     "PlateAspectPadNanoBanana3"]},   # NB3: google-genai from Google's pack
     "audio_fallback": {"bundled": True, "nodes": ["AudioOrSilence"]},
 }
 
@@ -170,13 +176,16 @@ FAMILIES = [
     ("MiniMax H3", ["minimax_h3_i2v", "fasth3_i2v", "minimax_h3_r2v", "minimax_h3_vfx_edit"]),
     ("MiniMax H3 Image", ["minimax_h3_image"]),
     ("Flux 3 Klein", ["flux3_klein", "flux3_klein_distilled"]),
-    ("Google (Vertex AI, no local models)", ["nano_banana2", "nano_banana_pro", "veo31_i2v", "veo31_r2v", "gemini31_pro"]),
+    ("Ideogram 4.6 (non-commercial)", ["ideogram46"]),
+    ("Google (Vertex AI, no local models)", ["nano_banana2", "nano_banana_pro", "nano_banana3", "veo31_i2v", "veo31_r2v", "gemini31_pro"]),
     ("Depth and normals", ["vda_depth", "dsine_normals", "normalcrafter"]),
+    ("fal.ai (paid API, no local models)", ["kling4_i2v"]),
 ]
 
 MIN_COMFYUI = "0.41.0"
 # ComfyUI's own nodes that came later than MIN_COMFYUI: only the gizmos that use them need the newer version.
-NODE_VERSIONS = {"TextGenerateV2": "0.44.0", "MiniMaxH3ImageConditioning": "0.45.0"}
+NODE_VERSIONS = {"TextGenerateV2": "0.44.0", "MiniMaxH3ImageConditioning": "0.45.0",
+                 "Ideogram46MagicPrompt": "0.48.0", "Ideogram46Snapback": "0.48.0"}
 
 
 def _repo_files(repo, cache={}):
