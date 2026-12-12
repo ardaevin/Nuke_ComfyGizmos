@@ -583,7 +583,7 @@ def _add_knobs(group, wf):
         k(out_cs)
     ver = nuke.Int_Knob("cg_version", "version")
     ver.setValue(1)
-    ver.setTooltip(("Output version: outputs/<Name>_{0}/<Name>_{0}_v###. Separate from the source version."
+    ver.setTooltip(("Output version: outputs/<Name>_{0}/<Name>_{0}_<colorspace>_v###. Separate from the source version."
                     if not _is_text(wf) else
                     "Version of the record kept in outputs/<Name>_{0}/: <Name>_{0}_v###.png / .mp4 (what was "
                     "sent) and .txt (the reply).").format(wf["suffix"]))
@@ -1423,7 +1423,16 @@ def _prepare(group, mode="render"):
     if open_last:
         prompt[wf["write"]["node"]]["inputs"]["last_frame"] = 0          # 0 = write every image that comes back
 
-    if _is_text(wf):                                      # a text reply: no images come back
+    # file name: <Name>_<Gizmo>_<colorspace>_v###, version last. OCIO Write would put its colorspace tag after
+    # the version, so ask it for the tag alone (its own rules) and send the full name with the tag switched off
+    wr = prompt.get(wf["write"]["node"], {}).get("inputs", {})
+    if not _is_text(wf) and wr.get("colorspace_in_name"):
+        probe = os.path.basename(client.write_first_path(host, dict(wr, filename="cg"))).split(".")[0]
+        tag = probe[len("cg_"):] if probe.startswith("cg_") else ""
+        wr["filename"] = "{}_{}_v{:03d}".format(stem, tag, version) if tag else out_name
+        wr["colorspace_in_name"] = False
+
+    if _is_text(wf):                                    # a text reply: no images come back
         _apply_media(prompt, wf, send, count)
         prompt_id = client.submit(host, prompt)
         _after_submit_seed(group, notes)

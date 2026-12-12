@@ -296,7 +296,7 @@ project directory, or one folder up from the .nk when that is empty.
 <output root>/
 ├── sources/<Name>_<Gizmo>/<Name>_<Gizmo>_Source_v001.####.exr     (rendered inputs)
 │                          <Name>_<Gizmo>_Source_ref2_v001.####.exr (references)
-└── outputs/<Name>_<Gizmo>/<Name>_<Gizmo>_v001_<colorspace>.####.exr
+└── outputs/<Name>_<Gizmo>/<Name>_<Gizmo>_<colorspace>_v001.####.exr
 ```
 
 The **source** and **output** versions are separate:
@@ -323,7 +323,7 @@ The **source** and **output** versions are separate:
 
 Output frames keep the plate's frame numbers. Gizmos that make a new clip
 number it from the frame that was sent; the Qwen Text to Image gizmos write
-frame 1 and hold it on every frame. The colorspace tag in the file name comes from OCIO Write.
+frame 1 and hold it on every frame. The colorspace tag in the file name (OCIO Write's short name, e.g. `aces2065`) sits before the version, so versions sort together.
 
 On Windows, Nuke can't open a file path longer than 259 characters, even
 though ComfyUI can write one. A deep project folder plus a long Name can
