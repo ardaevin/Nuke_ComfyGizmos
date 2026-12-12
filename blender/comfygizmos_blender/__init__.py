@@ -608,8 +608,17 @@ def _output_dir(folder, version):
     return "{}/outputs/v{:03d}".format(folder, version)
 
 
-def _output_name(cam, wf, version):
-    return "{}_{}_v{:03d}".format(_clean(cam.name), wf["suffix"], version)
+RESULT_CS_TAG = "srgb"          # OCIO Write's short name for the results' colorspace (graph.TEX, sRGB - Texture)
+
+
+def _output_name(cam, wf, version, tag=RESULT_CS_TAG):
+    """<camera>_<Gizmo>_<colorspace>_v### - as the Nuke gizmos, the version last. tag='' = the name before
+    the colorspace was added (older takes)."""
+    return "_".join(x for x in (_clean(cam.name), wf["suffix"], tag, "v{:03d}".format(version)) if x)
+
+
+def _output_names(cam, wf, version):
+    return [_output_name(cam, wf, version), _output_name(cam, wf, version, tag="")]
 
 
 def _highest_source(folder):
@@ -623,8 +632,8 @@ def _highest_output(folder):
 
 
 def _output_exists(folder, cam, wf, version):
-    d, name = _output_dir(folder, version), _output_name(cam, wf, version)
-    return os.path.isdir(d) and any(n.startswith(name + ".") for n in os.listdir(d))
+    d, names = _output_dir(folder, version), _output_names(cam, wf, version)
+    return os.path.isdir(d) and any(n.startswith(name + ".") for n in os.listdir(d) for name in names)
 
 
 def _source_info(pattern, frame):
@@ -742,10 +751,12 @@ def render(context, wf_id):
     if versioned:                                   # the Nuke gizmos' logic: outputs/v###, sources/..._Source_v###
         version = s.output_version
         take_dir, name = _output_dir(folder, version), _output_name(cam, wf, version)
+        out_name = name
     else:                                           # every render a new take folder with its own plate
         version = _next_version(folder)
         take_dir = "{}/v{:03d}".format(folder, version)
-        name = "{}_{}_v{:03d}".format(_clean(cam.name), wf["suffix"], version)
+        name = "{}_{}_v{:03d}".format(_clean(cam.name), wf["suffix"], version)    # the plate / layout frames
+        out_name = _output_name(cam, wf, version)                                # the result
     available = client.colorspaces(host)
     refs = _refs(s, wf, available, frame, count)
 
@@ -777,7 +788,7 @@ def render(context, wf_id):
         auto_note = ""
     values.update({spec["name"]: _value(s, spec) for spec in _position_specs(wf)})
     fps = scene.render.fps / (scene.render.fps_base or 1.0)
-    prompt = graph.build_prompt(WORKFLOW_DIR, wf, values, plate, frame, fps, take_dir, name, refs, _hide(wf_id),
+    prompt = graph.build_prompt(WORKFLOW_DIR, wf, values, plate, frame, fps, take_dir, out_name, refs, _hide(wf_id),
                                 last if clip else None)
     if wf.get("size"):                              # H3: the work size from megapixels at the render's aspect
         pct = scene.render.resolution_percentage / 100.0
@@ -1590,10 +1601,13 @@ def _source_thumb(folder, cam, wf, version, frame):
 
 
 def _output_file(folder, cam, wf, version):
-    d, name = _output_dir(folder, version), _output_name(cam, wf, version)
-    files = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else [])
-                   if n.startswith(name + ".") and n.lower().endswith(".png"))
-    return d + "/" + files[0] if files else None
+    d = _output_dir(folder, version)
+    listing = os.listdir(d) if os.path.isdir(d) else []
+    for name in _output_names(cam, wf, version):          # the current name first, then an older take's
+        files = sorted(n for n in listing if n.startswith(name + ".") and n.lower().endswith(".png"))
+        if files:
+            return d + "/" + files[0]
+    return None
 
 
 def _output_thumb(folder, cam, wf, version):
