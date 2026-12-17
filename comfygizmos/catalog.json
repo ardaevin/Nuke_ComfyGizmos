@@ -371,6 +371,106 @@
    "size": 840052936,
    "gated": true
   },
+  "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/transformer/diffusion_pytorch_model.safetensors": {
+   "folder": "diffusion_models",
+   "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/transformer/diffusion_pytorch_model.safetensors",
+   "page": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers",
+   "size": 3187645192,
+   "gated": false,
+   "extras": [
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/model_index.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/model_index.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/scheduler/scheduler_config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/scheduler/scheduler_config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/transformer/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/transformer/config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/vae/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/vae/config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/latent_upscaler/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/latent_upscaler/config.json"
+    }
+   ]
+  },
+  "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/vae/diffusion_pytorch_model.safetensors": {
+   "folder": "diffusion_models",
+   "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/vae/diffusion_pytorch_model.safetensors",
+   "page": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers",
+   "size": 6955556660,
+   "gated": false,
+   "extras": [
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/model_index.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/model_index.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/scheduler/scheduler_config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/scheduler/scheduler_config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/transformer/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/transformer/config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/vae/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/vae/config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/latent_upscaler/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/latent_upscaler/config.json"
+    }
+   ]
+  },
+  "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/latent_upscaler/diffusion_pytorch_model.safetensors": {
+   "folder": "diffusion_models",
+   "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/latent_upscaler/diffusion_pytorch_model.safetensors",
+   "page": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers",
+   "size": 7308101968,
+   "gated": false,
+   "extras": [
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/model_index.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/model_index.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/scheduler/scheduler_config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/scheduler/scheduler_config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/transformer/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/transformer/config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/vae/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/vae/config.json"
+    },
+    {
+     "name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/latent_upscaler/config.json",
+     "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/resolve/main/latent_upscaler/config.json"
+    }
+   ]
+  },
+  "depthpro2-h.safetensors": {
+   "folder": "depthpro2",
+   "url": "https://huggingface.co/apple/DepthPro2-H/resolve/main/model.safetensors",
+   "page": "https://huggingface.co/apple/DepthPro2-H",
+   "size": 3488493012,
+   "gated": false,
+   "extras": [
+    {
+     "name": "depthpro2-focal.safetensors",
+     "url": "https://huggingface.co/apple/DepthPro2-focal/resolve/main/model.safetensors"
+    }
+   ]
+  },
   "video_depth_anything_vitl.pth": {
    "folder": "videodepthanything",
    "auto": true
@@ -470,13 +570,44 @@
     "LTXOutpaintRestore",
     "FalCall",
     "NanoBanana3Vertex",
-    "PlateAspectPadNanoBanana3"
+    "PlateAspectPadNanoBanana3",
+    "DepthPro2Depth"
+   ],
+   "pip": [
+    "--no-build-isolation",
+    "pillow-heif<1.9",
+    "git+https://github.com/apple-aiml-research/ml-depth-pro-2"
    ]
   },
   "audio_fallback": {
    "bundled": true,
    "nodes": [
     "AudioOrSilence"
+   ]
+  },
+  "kandinsky-imagesr": {
+   "url": "https://github.com/kandinskylab/kandinsky-image-sr",
+   "requirements": false,
+   "nodes": [
+    "LoadKandinskyImageSR",
+    "KandinskyImageSRUpscale"
+   ],
+   "pip": [
+    "accelerate>=0.31.0",
+    "diffusers>=0.41.0",
+    "huggingface-hub>=1.32,<2",
+    "transformers>=5.20,<6",
+    "safetensors>=0.8",
+    "gguf>=0.19,<1"
+   ]
+  },
+  "kandinsky6-sr": {
+   "url": "https://github.com/kandinskylab/kandinsky-video-sr",
+   "subdir": "comfyui",
+   "nodes": [
+    "Kandinsky6SRVAELoader",
+    "Kandinsky6LatentUpscalerLoader",
+    "Kandinsky6VSRUpscale"
    ]
   }
  },
@@ -554,9 +685,22 @@
    ]
   },
   {
+   "name": "Depth Pro 2 (non-commercial)",
+   "workflows": [
+    "depth_pro2"
+   ]
+  },
+  {
    "name": "fal.ai (paid API, no local models)",
    "workflows": [
     "kling4_i2v"
+   ]
+  },
+  {
+   "name": "Kandinsky upscalers",
+   "workflows": [
+    "kandinsky_sr",
+    "kandinsky_vsr"
    ]
   }
  ]

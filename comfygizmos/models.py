@@ -87,6 +87,18 @@ def swap(prompt, tier="full", fp4=True):
     return prompt
 
 
+def localize_paths(prompt, windows):
+    """Model files in sub-folders ('bundle/vae/x.safetensors'): the server's separator (backslash on Windows)."""
+    if windows is None:
+        return prompt
+    for node in prompt.values():
+        ins = node.get("inputs", {})
+        for key, val in list(ins.items()):
+            if isinstance(val, str) and val.lower().endswith(MODEL_EXT) and ("/" in val or "\\" in val):
+                ins[key] = val.replace("/", "\\") if windows else val.replace("\\", "/")
+    return prompt
+
+
 def model_files(prompt):
     """[(node class, input name, file)] for every model file the graph loads."""
     out = []
@@ -181,6 +193,9 @@ def check(object_info, stats, graphs, tier="full", fp4=True, aces_ok=None):
             spec = (info.get("input", {}).get("required", {}).get(key)
                     or info.get("input", {}).get("optional", {}).get(key))
             allowed = _combo(spec)
+            if allowed is not None:
+                allowed = [a.replace("\\", "/") if isinstance(a, str) else a for a in allowed]
+            name = name.replace("\\", "/")
             if allowed is not None and name not in allowed and name not in models:
                 if not catalog()["models"].get(name, {}).get("auto"):
                     models.append(name)

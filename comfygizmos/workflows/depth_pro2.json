@@ -1,0 +1,158 @@
+{
+  "id": "depth_pro2",
+  "label": "Depth Pro 2",
+  "description": "Apple Depth Pro 2: temporally consistent metric depth (metres) for a frame range. Output: raw 32-bit EXR at plate size and plate frame numbers.",
+  "usage": [
+    "Makes a metric depth pass for a frame range (Apple Depth Pro 2): metres from the camera along its axis (z-depth), consistent over the shot.",
+    "Whole input range is sent; tick 'input range' to send only first-last. One frame works too. Desqueeze anamorphic plates first.",
+    "focal length: 0 = the model estimates it (one value for the shot). Give the real lens (mm) and film back width to get the scale right.",
+    "Far areas and sky are clamped to 'max depth'.",
+    "Runs at full plate resolution. If it runs out of memory lower 'window' or 'scale' (advanced).",
+    "highlights: what the model sees. 'clip' (default) cuts at 1 and keeps shadows open. 'roll off' compresses highlights but crushes deep shadows.",
+    "License (checked 2026-12): Apple ML Research Model license - the weights are for non-commercial research only. Paid work needs another model."
+  ],
+  "api": "depth_pro2.api.json",
+  "suffix": "DepthPro2",
+  "input_name": "plate",
+  "max_frames": 300,
+  "read": {
+    "node": "1"
+  },
+  "write": {
+    "node": "3"
+  },
+  "output": {
+    "kind": "image",
+    "raw": true,
+    "tooltip": "Depth in metres (z, along the camera axis), written and read as raw data in all three channels."
+  },
+  "knobs": [
+    {
+      "name": "model",
+      "label": "model",
+      "type": "choice",
+      "values": [
+        "depthpro2-h.safetensors",
+        "depthpro2-l.safetensors",
+        "depthpro2-b.safetensors",
+        "depthpro2-s.safetensors"
+      ],
+      "labels": [
+        "H+ (best)",
+        "L",
+        "B",
+        "S (fastest)"
+      ],
+      "default": "depthpro2-h.safetensors",
+      "node": "2",
+      "input": "model",
+      "tooltip": "H+ is the sharpest and slowest (3.5 GB). L / B / S are lighter; download them into models/depthpro2 from apple/DepthPro2-L/-B/-S (model.safetensors, renamed depthpro2-l/-b/-s.safetensors)."
+    },
+    {
+      "name": "focal_mm",
+      "label": "focal length (mm)",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 300.0,
+      "node": "2",
+      "input": "focal_mm",
+      "tooltip": "The lens focal length. 0 = estimate it from the plate (one value for the whole shot)."
+    },
+    {
+      "name": "sensor_width_mm",
+      "label": "film back width (mm)",
+      "type": "float",
+      "default": 36.0,
+      "min": 1.0,
+      "max": 100.0,
+      "node": "2",
+      "input": "sensor_width_mm",
+      "tooltip": "Width of the sensor area the plate covers, in mm (as in a Nuke Camera's horizontal aperture). Only used with a focal length."
+    },
+    {
+      "name": "max_depth",
+      "label": "max depth (m)",
+      "type": "float",
+      "default": 1000.0,
+      "min": 1.0,
+      "max": 100000.0,
+      "node": "2",
+      "input": "max_depth",
+      "tooltip": "Depth is clamped to this. Sky comes back infinitely far."
+    },
+    {
+      "name": "highlights",
+      "label": "highlights",
+      "type": "choice",
+      "values": [
+        "Utility - sRGB - Texture",
+        "Output - sRGB"
+      ],
+      "labels": [
+        "clip",
+        "roll off"
+      ],
+      "default": "Utility - sRGB - Texture",
+      "targets": [
+        {
+          "node": "1",
+          "input": "output_colorspace"
+        }
+      ],
+      "tooltip": "What the model sees; only the input changes, as depth is data and isn't converted back. clip (default): values above 1 become 1 (colorimetric), shadows stay open. roll off: the plate goes in through ACES Output - sRGB, so highlights are compressed instead of cut, but deep shadows are crushed."
+    },
+    {
+      "name": "advanced",
+      "label": "advanced",
+      "type": "group"
+    },
+    {
+      "name": "window",
+      "label": "window",
+      "type": "int",
+      "default": 16,
+      "min": 2,
+      "max": 64,
+      "node": "2",
+      "input": "window",
+      "tooltip": "Frames looked at together (16 = as trained). Lower it if you run out of VRAM."
+    },
+    {
+      "name": "overlap",
+      "label": "overlap",
+      "type": "int",
+      "default": 4,
+      "min": 0,
+      "max": 32,
+      "node": "2",
+      "input": "overlap",
+      "tooltip": "Frames shared by neighbouring windows. Must be lower than window."
+    },
+    {
+      "name": "scale",
+      "label": "scale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 1.0,
+      "node": "2",
+      "input": "scale",
+      "tooltip": "Run at a smaller size for speed / VRAM; the depth is scaled back up to plate size."
+    },
+    {
+      "name": "precision",
+      "label": "precision",
+      "type": "choice",
+      "values": [
+        "bf16",
+        "fp16",
+        "fp32"
+      ],
+      "default": "bf16",
+      "node": "2",
+      "input": "precision",
+      "tooltip": "bf16 = as trained. fp32 uses more VRAM and runs slower."
+    }
+  ]
+}

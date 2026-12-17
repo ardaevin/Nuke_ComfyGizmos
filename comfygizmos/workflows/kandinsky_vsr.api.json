@@ -1,0 +1,176 @@
+{
+ "1": {
+  "inputs": {
+   "source": "",
+   "frame_mode": "auto",
+   "input_colorspace": "ACES - ACES2065-1",
+   "output_colorspace": "Utility - sRGB - Texture",
+   "raw_data": false,
+   "start_frame": 0,
+   "end_frame": 0,
+   "frame_shift": 0,
+   "missing_frames": "black",
+   "edge_mode": "hold",
+   "fps": 0
+  },
+  "class_type": "OCIORead",
+  "_meta": {
+   "title": "Source Plate - OCIO Read (EXR/PNG seq, MP4, MOV)"
+  }
+ },
+ "2": {
+  "class_type": "LTXPlatePrep",
+  "inputs": {
+   "max_width": 8192,
+   "max_height": 8192,
+   "scale": 1,
+   "max_frames": 361,
+   "spatial_pad": false,
+   "images": [
+    "1",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Plate Prep (1+8k frames)"
+  }
+ },
+ "3": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/transformer/diffusion_pytorch_model.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Load Kandinsky6 SR DiT"
+  }
+ },
+ "4": {
+  "class_type": "Kandinsky6SRVAELoader",
+  "inputs": {
+   "kvae_checkpoint": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/vae/diffusion_pytorch_model.safetensors"
+  },
+  "_meta": {
+   "title": "Load Kandinsky6 SR VAE"
+  }
+ },
+ "5": {
+  "class_type": "Kandinsky6LatentUpscalerLoader",
+  "inputs": {
+   "latent_upscaler_checkpoint": "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/latent_upscaler/diffusion_pytorch_model.safetensors",
+   "target_scale": "2x"
+  },
+  "_meta": {
+   "title": "Load Latent Upscaler"
+  }
+ },
+ "6": {
+  "class_type": "Kandinsky6VSRUpscale",
+  "inputs": {
+   "sr_model": [
+    "3",
+    0
+   ],
+   "sr_vae": [
+    "4",
+    0
+   ],
+   "images": [
+    "2",
+    0
+   ],
+   "seed": 42,
+   "steps": 5,
+   "tiles_batch_size": 1,
+   "scale": "2x",
+   "overlap": 0.2,
+   "frame_rate": 24.0,
+   "target_resolution": "none",
+   "latent_upscaler": [
+    "5",
+    0
+   ],
+   "use_nabla": false
+  },
+  "_meta": {
+   "title": "Kandinsky6 SR Upscale"
+  }
+ },
+ "7": {
+  "class_type": "LTXPlateRestore",
+  "inputs": {
+   "range": "0-1 (matte / SDR)",
+   "output_size": "keep upscale",
+   "images": [
+    "6",
+    0
+   ],
+   "orig_frames": [
+    "2",
+    4
+   ],
+   "orig_width": [
+    "2",
+    5
+   ],
+   "orig_height": [
+    "2",
+    6
+   ],
+   "work_width": [
+    "2",
+    7
+   ],
+   "work_height": [
+    "2",
+    8
+   ],
+   "padded_width": [
+    "2",
+    1
+   ],
+   "padded_height": [
+    "2",
+    2
+   ]
+  },
+  "_meta": {
+   "title": "Plate Restore (trim frames)"
+  }
+ },
+ "8": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "exr",
+   "video_codec": "prores_4444",
+   "bit_depth": "16f",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": false,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": [
+    "1",
+    2
+   ],
+   "render_nonce": "",
+   "images": [
+    "7",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Upscale Write - ACES2065-1 EXR sequence"
+  }
+ }
+}

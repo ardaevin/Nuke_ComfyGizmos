@@ -1,0 +1,82 @@
+{
+  "id": "kandinsky_vsr",
+  "label": "Kandinsky Video SR",
+  "description": "Kandinsky 6.0 VSR 2.0 upscales a shot x2 or x4 with temporal consistency. Output: an EXR sequence in ACES2065-1 at the upscaled size, plate frame numbers.",
+  "usage": [
+    "Upscales a frame range x2 or x4 (Kandinsky 6.0 Video SR, 2 diffusion steps per tile).",
+    "Whole input range is sent; tick 'input range' to send only first-last. Up to 361 frames (15 s at 24 fps) per render - split longer shots.",
+    "Memory: the whole upscaled shot is held in RAM. HD x2 is fine; HD x4 (8K) or 4K plates need short ranges.",
+    "'overlap' is how much the tiles overlap (more = fewer seams, slower).",
+    "The model was trained at 24 fps; plates are sent as they are (no frame dropping), so other rates work but are slightly off its training.",
+    "The model works in 8 bits and values above 1 are cut going in: the result stays in 0-1. It's for display-range plates, not HDR.",
+    "License (checked 2026-12): MIT - commercial use is fine."
+  ],
+  "api": "kandinsky_vsr.api.json",
+  "suffix": "KandinskyVSR",
+  "input_name": "plate",
+  "max_frames": 361,
+  "max_frames_input": {
+    "node": "2",
+    "input": "max_frames",
+    "tooltip": "The model's limit is 361 frames. Longer ranges need more RAM."
+  },
+  "read": {
+    "node": "1"
+  },
+  "write": {
+    "node": "8"
+  },
+  "output": {
+    "kind": "image",
+    "colorspace": "ACES - ACES2065-1",
+    "convert": true,
+    "tooltip": "Kandinsky works on 8-bit display-referred video: values above 1 are clipped going in. The result is at the upscaled size, not the plate's."
+  },
+  "knobs": [
+    {
+      "name": "scale",
+      "label": "scale",
+      "type": "choice",
+      "values": [
+        "2x",
+        "4x"
+      ],
+      "default": "2x",
+      "targets": [
+        {
+          "node": "6",
+          "input": "scale"
+        },
+        {
+          "node": "5",
+          "input": "target_scale"
+        }
+      ],
+      "tooltip": "x2 or x4. x4 is about 3x slower than x2 and needs much more RAM."
+    },
+    {
+      "name": "advanced",
+      "label": "advanced",
+      "type": "group"
+    },
+    {
+      "name": "overlap",
+      "label": "tile overlap",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.0,
+      "max": 0.95,
+      "node": "6",
+      "input": "overlap",
+      "tooltip": "How much neighbouring tiles overlap (0.2 = the model's default). More = smoother seams, more tiles, slower."
+    },
+    {
+      "name": "seed",
+      "label": "seed",
+      "type": "int",
+      "default": 42,
+      "node": "6",
+      "input": "seed"
+    }
+  ]
+}

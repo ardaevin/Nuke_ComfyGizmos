@@ -362,6 +362,10 @@ class PlateAspectPadNanoBanana3(PlateAspectPad):
 NODE_CLASS_MAPPINGS.update(_NB3_NODES, PlateAspectPadNanoBanana3=PlateAspectPadNanoBanana3)
 NODE_DISPLAY_NAME_MAPPINGS.update(_NB3_NAMES, PlateAspectPadNanoBanana3="Plate Aspect Pad - Nano Banana 3 (local)")
 
+from .depth_pro2 import NODE_CLASS_MAPPINGS as _DP2_NODES, NODE_DISPLAY_NAME_MAPPINGS as _DP2_NAMES  # noqa: E402
+NODE_CLASS_MAPPINGS.update(_DP2_NODES)
+NODE_DISPLAY_NAME_MAPPINGS.update(_DP2_NAMES)
+
 WEB_DIRECTORY = "./web"
 
 

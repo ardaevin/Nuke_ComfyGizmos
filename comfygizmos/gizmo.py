@@ -346,7 +346,7 @@ def _build_internals(group, wf):
         raw = res
         if _straight(wf):                                # straight alpha on disk -> premultiplied, as Nuke expects
             res = nuke.nodes.Premult(name="StraightPremult", inputs=[res])
-        if wf.get("crop"):                               # a crop-size result, put back into the full plate frame
+        if _uncrop(wf):                                  # a crop-size result, put back into the full plate frame
             res = _uncrop_nodes(res, "Uncrop")
 
         if wf["output"]["kind"] == "matte":
@@ -360,9 +360,9 @@ def _build_internals(group, wf):
         elif wf["output"]["kind"] == "normals":
             # 0-1 encoded normals -> -1..1 vectors, or the file as written
             # (cropped: decoded before the uncrop, so the black outside the crop stays 0, not -1)
-            decoded = _decode_normals(raw if wf.get("crop") else res)
+            decoded = _decode_normals(raw if _uncrop(wf) else res)
             decoded.setName("DecodeNormals")
-            if wf.get("crop"):
+            if _uncrop(wf):
                 decoded = _uncrop_nodes(decoded, "UncropDecoded")
             choices = [inp, decoded, res]
         elif wf["output"]["kind"] == "text":
@@ -388,6 +388,12 @@ def _build_internals(group, wf):
             nuke.nodes.Output(inputs=[switch])
     finally:
         group.end()
+
+
+def _uncrop(wf):
+    """Crop-size results go back into the plate frame - not for upscalers ("crop": {"uncrop": false}): their result
+    is bigger than the crop, so it stays as rendered (the cropped area, upscaled)."""
+    return bool(wf.get("crop")) and wf["crop"].get("uncrop", True)
 
 
 def _uncrop_nodes(src, prefix):
@@ -501,9 +507,14 @@ def _add_knobs(group, wf):
     if wf.get("crop"):
         c_on = nuke.Boolean_Knob("cg_crop_on", "crop", bool(wf["crop"].get("default", True)))
         c_on.setFlag(nuke.STARTLINE)
-        c_on.setTooltip("Send only 'crop area' (more model resolution on the subject). The result is written at "
-                        "crop size and put back into the full plate frame here. The area is saved with the "
-                        "source version: after moving it, press 'Version up source'.")
+        if _uncrop(wf):
+            c_on.setTooltip("Send only 'crop area' (more model resolution on the subject). The result is written at "
+                            "crop size and put back into the full plate frame here. The area is saved with the "
+                            "source version: after moving it, press 'Version up source'.")
+        else:
+            c_on.setTooltip("Send only 'crop area'. The result is that area upscaled - it is not put back into the "
+                            "plate frame. The area is saved with the source version: after moving it, press "
+                            "'Version up source'.")
         k(c_on)
         c_show = nuke.Boolean_Knob("cg_crop_preview", "reformat", False)
         c_show.clearFlag(nuke.STARTLINE)
@@ -1381,6 +1392,7 @@ def _prepare(group, mode="render"):
 
     prompt = _fill_graph(wf, group, src_path, raw, comfy_cs, first, last, out_dir, out_name, out_cs, out_raw,
                          single)
+    models.localize_paths(prompt, client.server_is_windows(host))
     notes += _add_refs(prompt, wf, refs)
     view_note = _apply_output_views(prompt, available, host)
     if view_note:
@@ -2625,6 +2637,8 @@ def read_output(group):
                 last["label"].setValue("layer {} over".format(i + 1))
                 side.append((lr, lp, last))
         crop_info = _knob_value(group["cg_result_crop"]) if "cg_result_crop" in group.knobs() else ""
+        if not _uncrop(wf):
+            crop_info = ""                                # upscaled crop: brought in as rendered
         kind = wf.get("output", {}).get("kind")
         if crop_info and kind == "normals":
             # decode first: the black the crops add outside the area stays 0 (decoded after, it would be -1)

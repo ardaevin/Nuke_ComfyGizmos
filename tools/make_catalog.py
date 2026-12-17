@@ -21,9 +21,15 @@ H3 = "Comfy-Org/MiniMax-H3"
 H3I = "Comfy-Org/MiniMax-H3-Image"
 FLUX = "black-forest-labs/flux-3-image-klein-comfy"
 IDEO = "ideogram-ai/Ideogram-4.6-dev-Comfy"     # gated, non-commercial licence
+K6SR = "kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers"
+K6SR_DIR = "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/"     # the Diffusers bundle, kept whole under diffusion_models
+K6SR_CONFIGS = ["model_index.json", "scheduler/scheduler_config.json", "transformer/config.json", "vae/config.json",
+                "latent_upscaler/config.json"]   # the node pack reads these beside the weights
 
 # file name the workflows use -> (models sub-folder, HF repo, path in the repo). repo None = no public source
 # known: the installer lists it to get by hand. "auto" = the node pack downloads it on first use.
+# A 4th item = other files the installer fetches with it: paths in the same repo (saved with the same prefix as the
+# file's own name), or (saved name, repo, path) for a file from another repo.
 SOURCES = {
     # LTX-2.5
     "ltx-2.5-22b-distilled-transformer-bf16.safetensors":
@@ -116,6 +122,16 @@ SOURCES = {
         ("diffusion_models", IDEO, "diffusion_models/ideogram_4.6_int8_convrot.safetensors"),
     "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors":
         ("loras", IDEO, "loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"),
+    # Kandinsky 6.0 VSR (a Diffusers bundle, files in sub-folders)
+    K6SR_DIR + "transformer/diffusion_pytorch_model.safetensors":
+        ("diffusion_models", K6SR, "transformer/diffusion_pytorch_model.safetensors", K6SR_CONFIGS),
+    K6SR_DIR + "vae/diffusion_pytorch_model.safetensors":
+        ("diffusion_models", K6SR, "vae/diffusion_pytorch_model.safetensors", K6SR_CONFIGS),
+    K6SR_DIR + "latent_upscaler/diffusion_pytorch_model.safetensors":
+        ("diffusion_models", K6SR, "latent_upscaler/diffusion_pytorch_model.safetensors", K6SR_CONFIGS),
+    # Apple Depth Pro 2 (research-only weights): the repos all name the file model.safetensors
+    "depthpro2-h.safetensors": ("depthpro2", "apple/DepthPro2-H", "model.safetensors",
+                                [("depthpro2-focal.safetensors", "apple/DepthPro2-focal", "model.safetensors")]),
     # downloaded by their node pack on first use
     "video_depth_anything_vitl.pth": ("videodepthanything", "auto", None),
 }
@@ -163,8 +179,22 @@ PACKS = {
     "ltx_plate_tools": {"bundled": True, "nodes": ["LTXPlatePrep", "LTXPlateRestore", "PlateAspectPad",
                                                      "PlateAspectPadGeminiPro", "VeoVideoFrames", "LTXOutpaintCanvas",
                                                      "LTXOutpaintRestore", "FalCall", "NanoBanana3Vertex",
-                                                     "PlateAspectPadNanoBanana3"]},   # NB3: google-genai from Google's pack
+                                                     "PlateAspectPadNanoBanana3", "DepthPro2Depth"],
+                        # NB3: google-genai from Google's pack. Depth Pro 2: Apple's package (pillow-heif pinned to
+                        # a release that keeps ComfyUI's Pillow 11)
+                        # (built in place: an isolated build fails in ComfyUI's embedded Windows Python)
+                        "pip": ["--no-build-isolation", "pillow-heif<1.9",
+                                "git+https://github.com/apple-aiml-research/ml-depth-pro-2"]},
     "audio_fallback": {"bundled": True, "nodes": ["AudioOrSilence"]},
+    # Kandinsky ImageSR 2.0: the repo root loads as the node pack. Its requirements.txt ('.[gguf,convrot]') only
+    # works from inside the repo, so its packages are listed here. The weights download on first use (~8 GB).
+    "kandinsky-imagesr": {"url": "https://github.com/kandinskylab/kandinsky-image-sr", "requirements": False,
+                          "nodes": ["LoadKandinskyImageSR", "KandinskyImageSRUpscale"],
+                          "pip": ["accelerate>=0.31.0", "diffusers>=0.41.0", "huggingface-hub>=1.32,<2",
+                                  "transformers>=5.20,<6", "safetensors>=0.8", "gguf>=0.19,<1"]},
+    # Kandinsky 6.0 VSR: the node pack is the repo's comfyui folder
+    "kandinsky6-sr": {"url": "https://github.com/kandinskylab/kandinsky-video-sr", "subdir": "comfyui",
+                      "nodes": ["Kandinsky6SRVAELoader", "Kandinsky6LatentUpscalerLoader", "Kandinsky6VSRUpscale"]},
 }
 
 # Installer checklist groups, in order. A workflow not listed here goes under "Other".
@@ -179,7 +209,9 @@ FAMILIES = [
     ("Ideogram 4.6 (non-commercial)", ["ideogram46"]),
     ("Google (Vertex AI, no local models)", ["nano_banana2", "nano_banana_pro", "nano_banana3", "veo31_i2v", "veo31_r2v", "gemini31_pro"]),
     ("Depth and normals", ["vda_depth", "dsine_normals", "normalcrafter"]),
+    ("Depth Pro 2 (non-commercial)", ["depth_pro2"]),
     ("fal.ai (paid API, no local models)", ["kling4_i2v"]),
+    ("Kandinsky upscalers", ["kandinsky_sr", "kandinsky_vsr"]),
 ]
 
 MIN_COMFYUI = "0.41.0"
@@ -199,7 +231,7 @@ def _repo_files(repo, cache={}):
 
 def main():
     models = {}
-    for name, (folder, repo, path) in SOURCES.items():
+    for name, (folder, repo, path, *more) in SOURCES.items():
         entry = {"folder": folder}
         if repo == "auto":
             entry["auto"] = True
@@ -209,6 +241,15 @@ def main():
                 sys.exit("{}: {} not in {}".format(name, path, repo))
             entry.update({"url": "https://huggingface.co/{}/resolve/main/{}".format(repo, path),
                           "page": "https://huggingface.co/" + repo, "size": sizes[path], "gated": gated})
+            if more:
+                prefix = name[:-len(path)] if name.endswith(path) else ""
+                entry["extras"] = []
+                for extra in more[0]:
+                    x_name, x_repo, x_path = extra if isinstance(extra, tuple) else (prefix + extra, repo, extra)
+                    if x_path not in _repo_files(x_repo)[0]:
+                        sys.exit("{}: {} not in {}".format(name, x_path, x_repo))
+                    entry["extras"].append({"name": x_name, "url": "https://huggingface.co/{}/resolve/main/{}".format(
+                        x_repo, x_path)})
         models[name] = entry
     for table in (MEDIUM, NO_FP4):
         for a, b in table.items():

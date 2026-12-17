@@ -1,0 +1,61 @@
+{
+  "id": "kandinsky_sr",
+  "label": "Kandinsky Image SR",
+  "description": "Kandinsky ImageSR 2.0 upscales one frame x2 or x4 (or cleans it up at x1). Output: an EXR in ACES2065-1 at the upscaled size.",
+  "usage": [
+    "Upscales one frame x2 or x4, or enhances it at the same size (x1) - Kandinsky ImageSR 2.0, one diffusion step per tile.",
+    "Pick the frame with 'frame' (Set to current frame) - only that frame is sent. Each frame is upscaled on its own, so a range would flicker: use Kandinsky Video SR for shots.",
+    "creativity 0-8 (default 4): how much new detail it invents. Go lower for text, faces and fine patterns.",
+    "Crop: tick 'crop' and move the box to upscale only that area. The result is the area upscaled, not put back into the plate.",
+    "The first render downloads the model (about 8 GB) into the Hugging Face cache.",
+    "On 'clip' (always here), values above 1 are cut: the result stays in 0-1. It's for display-range plates, not HDR.",
+    "License (checked 2026-12): MIT (the FLUX.1-schnell VAE it uses is Apache-2.0) - commercial use is fine."
+  ],
+  "api": "kandinsky_sr.api.json",
+  "suffix": "KandinskySR",
+  "frames": "single",
+  "input_name": "plate",
+  "read": {
+    "node": "1"
+  },
+  "write": {
+    "node": "4"
+  },
+  "crop": {
+    "default": false,
+    "uncrop": false
+  },
+  "output": {
+    "kind": "image",
+    "colorspace": "ACES - ACES2065-1",
+    "convert": true,
+    "tooltip": "Kandinsky works on display-referred images: values above 1 are clipped going in. The result is at the upscaled size, not the plate's."
+  },
+  "knobs": [
+    {
+      "name": "scale",
+      "label": "scale",
+      "type": "choice",
+      "values": [
+        "x1",
+        "x2",
+        "x4"
+      ],
+      "default": "x2",
+      "node": "3",
+      "input": "scale",
+      "tooltip": "x1 = enhance at the same size, x2 / x4 = upscale. x4 of a 4K plate is a 16K image: slow and memory hungry."
+    },
+    {
+      "name": "creativity",
+      "label": "creativity",
+      "type": "int",
+      "default": 4,
+      "min": 0,
+      "max": 8,
+      "node": "3",
+      "input": "creativity",
+      "tooltip": "0-8, 4 = the model's default. Higher invents more detail; lower keeps text, faces and fine patterns truer."
+    }
+  ]
+}

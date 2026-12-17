@@ -1,0 +1,73 @@
+{
+ "1": {
+  "inputs": {
+   "source": "",
+   "frame_mode": "auto",
+   "input_colorspace": "ACES - ACES2065-1",
+   "output_colorspace": "Utility - sRGB - Texture",
+   "raw_data": false,
+   "start_frame": 0,
+   "end_frame": 0,
+   "frame_shift": 0,
+   "missing_frames": "black",
+   "edge_mode": "hold",
+   "fps": 0
+  },
+  "class_type": "OCIORead",
+  "_meta": {
+   "title": "Source Plate - OCIO Read"
+  }
+ },
+ "2": {
+  "class_type": "DepthPro2Depth",
+  "inputs": {
+   "images": [
+    "1",
+    0
+   ],
+   "model": "depthpro2-h.safetensors",
+   "precision": "bf16",
+   "focal_mm": 0.0,
+   "sensor_width_mm": 36.0,
+   "window": 16,
+   "overlap": 4,
+   "scale": 1.0,
+   "max_depth": 1000.0
+  },
+  "_meta": {
+   "title": "Depth Pro 2"
+  }
+ },
+ "3": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "exr",
+   "video_codec": "prores_4444",
+   "bit_depth": "32f",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": true,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 23.976,
+   "render_nonce": "",
+   "images": [
+    "2",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Depth Write - raw 32-bit EXR sequence"
+  }
+ }
+}

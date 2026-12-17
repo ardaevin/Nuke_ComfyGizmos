@@ -182,8 +182,11 @@ def present(root, folder_paths=None):
     names = set()
     for paths in model_dirs(root, folder_paths).values():
         for path in paths:
-            for _, _, files in os.walk(path):
+            for top, _, files in os.walk(path):
                 names.update(files)
+                rel = os.path.relpath(top, path).replace("\\", "/")
+                if rel != ".":                                  # sub-folder names too ('bundle/vae/x.safetensors')
+                    names.update(rel + "/" + f for f in files)
     return names
 
 
@@ -204,7 +207,7 @@ def _no_window():
     return {"creationflags": 0x08000000} if sys.platform.startswith("win") else {}   # no console flashing up
 
 
-def copy_bundled_pack(name, root, log):
+def copy_bundled_pack(name, root, log, python=None):
     src = os.path.join(BUNDLED_NODES, name)
     dst = os.path.join(root, "custom_nodes", name)
     local = os.path.join(root, "custom_nodes", "local_" + name)      # an earlier hand-made copy: leave it be
@@ -215,12 +218,18 @@ def copy_bundled_pack(name, root, log):
         shutil.rmtree(dst)
     shutil.copytree(src, dst, ignore=IGNORE)
     log("{}: copied to {}".format(name, dst))
+    _pip_install(name, "", python, log)
 
 
 def install_pack(name, root, python, log):
     """Clone a node pack into custom_nodes (git, else GitHub's zip) and pip-install its requirements."""
-    url = models.catalog()["packs"][name]["url"]
+    pack = models.catalog()["packs"][name]
+    url = pack["url"]
     dst = os.path.join(root, "custom_nodes", url.rstrip("/").rsplit("/", 1)[-1])
+    if pack.get("subdir"):                     # the node pack is one folder of the repo: only that is installed
+        final, dst = os.path.join(root, "custom_nodes", name), os.path.join(root, "custom_nodes", "_tmp_" + name)
+        if os.path.isdir(final):
+            dst = final
     if not os.path.isdir(dst):
         git = shutil.which("git")
         if git:
@@ -238,7 +247,18 @@ def install_pack(name, root, python, log):
                 top = z.namelist()[0].split("/")[0]
                 z.extractall(os.path.join(root, "custom_nodes"))
             os.rename(os.path.join(root, "custom_nodes", top), dst)
+    if pack.get("subdir") and dst != final:
+        shutil.copytree(os.path.join(dst, pack["subdir"]), final)
+        shutil.rmtree(dst, ignore_errors=True)
+        dst = final
     req = os.path.join(dst, "requirements.txt")
+    if pack.get("requirements") is False:      # its requirements.txt doesn't work from here: "pip" lists them
+        req = ""
+    _pip_install(name, req, python, log)
+
+
+def _pip_install(name, req, python, log):
+    """A pack's requirements.txt (req, '' = none) and its "pip" list, with ComfyUI's Python."""
     extra = models.catalog()["packs"][name].get("pip", [])      # needed, but missing from requirements.txt
     if not os.path.isfile(req) and not extra:
         return
@@ -254,12 +274,30 @@ def install_pack(name, root, python, log):
             raise RuntimeError("pip install failed: " + (r.stderr or r.stdout).strip()[-600:])
 
 
+def _download_extras(name, dst_dir, token):
+    """The small files that go with a model file (its bundle's config.json files), if not there yet."""
+    headers = {"User-Agent": "ComfyGizmos-installer"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    for extra in models.catalog()["models"].get(name, {}).get("extras", []):
+        path = os.path.join(dst_dir, extra["name"])
+        if os.path.isfile(path):
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with urllib.request.urlopen(urllib.request.Request(extra["url"], headers=headers), timeout=60) as resp:
+            data = resp.read()
+        with open(path, "wb") as f:
+            f.write(data)
+
+
 def download(name, root, token, log, progress, cancelled):
     """One model file into models/<folder>/<name> (a .part file until it is complete)."""
     url, page, gated, folder = models.source(name)
     dst_dir = os.path.join(root, "models", folder)
     os.makedirs(dst_dir, exist_ok=True)
     dst = os.path.join(dst_dir, name)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)       # names can have sub-folders (a Diffusers bundle)
+    _download_extras(name, dst_dir, token)
     part = dst + ".part"
     headers = {"User-Agent": "ComfyGizmos-installer"}
     if token:

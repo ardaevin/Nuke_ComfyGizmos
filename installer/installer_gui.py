@@ -50,7 +50,7 @@ class Worker(QtCore.QObject):
                     say(traceback.format_exc(limit=2))
 
         for name in j["bundled"]:
-            step(name, core.copy_bundled_pack, name, j["root"], say)
+            step(name, core.copy_bundled_pack, name, j["root"], say, j.get("python"))
         for name in j["packs"]:
             if self.cancel:
                 break

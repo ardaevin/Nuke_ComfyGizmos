@@ -62,6 +62,19 @@ def is_up(host):
         return False
 
 
+_windows = {}
+
+
+def server_is_windows(host):
+    """Whether ComfyUI runs on Windows: it lists models in sub-folders with backslashes there."""
+    if host not in _windows:
+        try:
+            _windows[host] = _request(host, "/system_stats")["system"].get("os") == "nt"
+        except (ComfyError, KeyError, TypeError):
+            return None
+    return _windows[host]
+
+
 def colorspaces(host):
     """Colorspace names ComfyUI-OCIO's OCIO Read accepts (its active OCIO config)."""
     info = _request(host, "/object_info/OCIORead")
