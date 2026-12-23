@@ -15,7 +15,8 @@
   "frames": "single",
   "input_name": "plate",
   "crop": {
-    "default": false
+    "default": false,
+    "uncrop": false
   },
   "output": {
     "kind": "image",

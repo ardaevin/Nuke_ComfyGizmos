@@ -2751,10 +2751,10 @@ def load_result(group):
     _set_straight_alpha(res, wf)
     _ensure_straight_premult(group, wf)
     _apply_hold(group, res)
+    crop = _knob_value(group["cg_result_crop"]) if _uncrop(wf) and "cg_result_crop" in group.knobs() else ""
     for prefix in ("Uncrop", "UncropDecoded"):           # crop-size result -> back into the plate frame
-        if group.node(prefix + "_Move") is not None:
-            set_uncrop(group.node(prefix + "_Reformat"), group.node(prefix + "_Move"),
-                       _knob_value(group["cg_result_crop"]))
+        if group.node(prefix + "_Move") is not None:     # (an upscaled crop isn't: off, also on older nodes)
+            set_uncrop(group.node(prefix + "_Reformat"), group.node(prefix + "_Move"), crop)
     res["on_error"].setValue("black")
     # Read straight from disk: with localization on (e.g. an auto-localized network drive), a re-render of the same
     # version keeps showing the old local copy and 'reload' doesn't re-copy it. Also fixes nodes made earlier.

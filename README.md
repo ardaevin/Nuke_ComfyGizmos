@@ -432,10 +432,10 @@ Either way, comp the result back over the plate only where it changed.
   result on every frame. The text to image gizmos have no frame.
 - **crop** + **crop area** (LTX Alpha Gen, Qwen Image Edit, Remove
   Background, Light Blend, Outfit Swap, Nano Banana, MiniMax H3 Image,
-  Ideogram 4.6 Edit, NormalCrafter, Kandinsky Image SR): send only an area of the plate, for more detail on a small fix.
+  Ideogram 4.6 Edit, NormalCrafter, Kandinsky Image SR, Fal Upscale): send only an area of the plate, for more detail on a small fix.
   The area starts as the whole plate and follows the plate's resolution until
   you move it in the viewer. The result is put back in the full plate frame,
-  except on Kandinsky Image SR, where it stays the area, upscaled.
+  except on Kandinsky Image SR and Fal Upscale, where it stays the area, upscaled.
 - **seed** + **increment** (gizmos with a seed): with increment on (the
   default), the seed goes up by 1 after each render is sent, as ComfyUI's
   "increment" does, so every render is a new attempt. The seed a render used
@@ -660,6 +660,8 @@ Either way, comp the result back over the plate only where it changed.
     restart Nuke. The gizmo only reads it from there: it has no field for it,
     and never writes it to the script or the output files. Don't put the key
     in a script, in `menu.py` or in a repo.
+  - With **crop** on, only that area is sent, and the result is that area,
+    upscaled: it isn't put back into the plate frame.
   - The frame is sent as an 8-bit sRGB PNG and uploaded to fal's storage: mind
     client confidentiality.
   - **timeout** (advanced, 15 minutes) cancels a request that takes too long.
