@@ -41,6 +41,9 @@ They are under **Nodes > ComfyUI**, except Fal Upscale, which is under
 
 Nano Banana 2, Pro and 3, MiniMax H3 Image and Ideogram 4.6 Edit also do text to image: see above.
 
+The [Blender add-on](#comfy-gizmos-addon-blender) also has **Comfy Tatami**, which turns a texture image or a
+text prompt into a PBR material.
+
 **Video**
 
 | Node | Does | Frames | Output |
@@ -94,7 +97,8 @@ AI Community License, free under $1M); VDA Large is non-commercial; LTX-2.x is f
 revenue; Ideogram 4.6 (checked 2026-12) is non-commercial, research and
 personal use only; the Kandinsky upscalers are MIT (Image SR uses the
 FLUX.1-schnell VAE, Apache-2.0); Depth Pro 2's weights are for non-commercial
-research only (Apple Machine Learning Research Model license); the Google nodes follow Google's API terms, and Fal
+research only (Apple Machine Learning Research Model license); Comfy Tatami and
+its Qwen-Image-Edit 2509 are Apache-2.0, but its text mode uses MiniMax H3 Image; the Google nodes follow Google's API terms, and Fal
 Upscale fal's terms and those of the model you pick. Check the current terms before paid work.
 
 ## Requirements
@@ -108,7 +112,7 @@ config by default.
 
 **ComfyUI v0.41.0 or newer.** Several models' nodes are part of ComfyUI
 itself, so an older ComfyUI reports them as missing custom nodes, for example
-`Node 'Qwen Image 2.1 Cache' not found`. Ideogram 4.6 Edit needs v0.48.0,
+`Node 'Qwen Image 2.1 Cache' not found`. Comfy Tatami needs v0.49.0, Ideogram 4.6 Edit v0.48.0,
 MiniMax H3 Image v0.45.0 (built and used on v0.46.1), the Flux 3 Klein gizmos v0.41.0,
 the Qwen gizmos v0.37.0 and the other MiniMax H3 gizmos v0.34.0. To fix the error,
 update ComfyUI and restart it; installing a custom node won't help.
@@ -145,6 +149,7 @@ Download size per family, everything ticked:
 | Depth and normals | downloaded by their packs | downloaded by their packs |
 | Kandinsky upscalers | 17 GB for Video SR; Image SR downloads its 8 GB itself on first use | the same |
 | Depth Pro 2 | 3.6 GB | 3.6 GB |
+| Comfy Tatami (Blender) | 68 GB (38 GB of it for text mode, shared with MiniMax H3 Image) | smaller: text mode uses H3 Image's Medium model |
 
 Per gizmo (the installer works this out for you; the files are the Full ones):
 
@@ -180,6 +185,7 @@ Per gizmo (the installer works this out for you; the files are the Full ones):
 | Kandinsky Image SR | [kandinsky-image-sr](https://github.com/kandinskylab/kandinsky-image-sr) (the whole repo is the pack) | none in `models/`: the node downloads [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) (8 GB) into the Hugging Face cache on first use |
 | Kandinsky Video SR | [kandinsky-video-sr](https://github.com/kandinskylab/kandinsky-video-sr) (its `comfyui` folder, installed as `kandinsky6-sr`), `ltx_plate_tools` | the whole [Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) bundle (17 GB) in `diffusion_models/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/`: the transformer, VAE and latent upscaler weights with their `config.json` files, `model_index.json` and `scheduler/` |
 | Depth Pro 2 | `ltx_plate_tools` (its Depth Pro 2 node) and Apple's [depth_pro_2](https://github.com/apple-aiml-research/ml-depth-pro-2) Python package | `depthpro2/depthpro2-h.safetensors` from [apple/DepthPro2-H](https://huggingface.co/apple/DepthPro2-H) and `depthpro2/depthpro2-focal.safetensors` from [apple/DepthPro2-focal](https://huggingface.co/apple/DepthPro2-focal) (both saved as `model.safetensors` there). The lighter L / B / S models are optional: download them by hand as `depthpro2-l/-b/-s.safetensors` |
+| Comfy Tatami (Blender) | none beyond ComfyUI-OCIO (its nodes are part of ComfyUI) | `diffusion_models/qwen_image_edit_2509_fp8_e4m3fn.safetensors` from [Comfy-Org/Qwen-Image-Edit](https://huggingface.co/Comfy-Org/Qwen-Image-Edit); the five `loras/comfy_tatami_*.safetensors`, three `embeddings/marigold_v2_*_conditioning.safetensors` and three `vae/marigold_v2_*_vae.safetensors` from [Comfy-Org/Comfy-Tatami](https://huggingface.co/Comfy-Org/Comfy-Tatami); for text mode also MiniMax H3 Image's diffusion model, VAE and text encoder above |
 | Fal Upscale | nothing in ComfyUI: Nuke calls fal.ai itself | none local. You need your own [fal.ai](https://fal.ai) account and its key in the `FAL_KEY` environment variable on the machine that runs Nuke (see [Gizmo notes](#gizmo-notes)) |
 
 The Lightricks (LTX-2.5), Flux 3 Klein and Ideogram 4.6 repos on Hugging Face are gated:
@@ -756,6 +762,7 @@ ComfyUI with the installer above first.
 | **MiniMax H3 Image** | The same, locally | the current frame |
 | **Ideogram 4.6 Edit** | The same, locally (non-commercial). Snapback starts at 0 here, since a render-to-photo pass changes the whole frame | the current frame |
 | **LTX Layout to Render** | Turns a playblast of the camera into a finished shot, with the look from a first still and optional mid and last stills | the frame range, up to 241 |
+| **Comfy Tatami Material** | Turns a texture image or a text prompt into five PBR maps and a Blender material (see [below](#comfy-tatami-material)) | an image file or a prompt, not the camera view |
 
 **Install:** run `python blender/install_blender.py`. It copies the add-on
 into the newest Blender's `scripts/addons`; pass another `scripts/addons`
@@ -769,7 +776,8 @@ gizmos' `knob_defaults` in `~/.nuke/comfygizmos_prefs.json`, then
 `GOOGLE_CLOUD_PROJECT`).
 
 **Use:** **3D Viewport > Sidebar > ComfyGizmos**, with a camera active. Each
-workflow has its own panel; settings are kept per camera.
+workflow has its own panel; settings are kept per camera (Comfy Tatami's on
+the scene).
 
 - **plate / layout:** **Cycles** renders the frame with your render settings
   (compositor off), whatever the viewport shows. **Solid** is a quick
@@ -802,6 +810,33 @@ whose working space is ACEScg, the camera background uses a copy of the
 result tagged *sRGB Encoded AP1*, to work around Blender drawing background
 images too dark there; the compositor uses the plain image.
 
+### Comfy Tatami Material
+
+Makes five maps (base colour, normal, height, roughness and AO) and builds a
+material from them. It doesn't render the scene or use the camera.
+
+- **Image**: an image file, or the Base Color image of the active object's
+  material. A flat, evenly lit photo of a surface from straight above works
+  best, square and 1-2K. Anything longer than **max size** (2048) is scaled
+  down first.
+- **Text**: MiniMax H3 Image makes a seamless texture from the **prompt**
+  first, at **texture size** 1024 or 2048. Start like the default prompt,
+  "Seamless tileable texture, flat top-down orthographic view of ...". With
+  **increment** on, the seed goes up by 1 after each render.
+- **seamless** keeps the maps tileable. Turn it off for an image that doesn't
+  tile, so its opposite edges don't blend.
+- **Make material** renders the maps, builds the material `<Name>_Tatami` and,
+  with **Assign to selected** on, puts it on the selected objects. **Tiling**
+  sets how often it repeats across the UVs, and **Bump strength** how strong
+  the height map is (bump only, the mesh isn't displaced). **AO into base
+  colour** multiplies the AO in, and **Flip normal green** inverts the
+  normal map's green channel, if the relief looks inside out.
+- Each render is a new take in
+  `<output folder>/<blend>/Materials/<Name>_Tatami/v###/`, with the maps as
+  PNGs and `take.json`. **Apply take** rebuilds the material from the take you
+  pick, with the current material settings. The material's nodes are replaced
+  each time, so rename the material first if you edited it by hand.
+
 ## Adding a workflow
 
 1. Build it in ComfyUI with an **OCIO Read** in and an **OCIO Write** out.
@@ -817,6 +852,8 @@ images too dark there; the compositor uses the plain image.
    - the read and write node ids
    - `suffix`, which becomes the gizmo name
    - `frames: single` or a range with `max_frames`
+   - optional `"blender_only": true` for a workflow that only the Blender
+     add-on uses, as Comfy Tatami: it gets no Nuke node
    - the output kind (`matte` / `image` / `normals`) and colorspace, plus
      `"no_colour_management": true` for an `image` whose result must come back
      through ACES (no ACES Roundtrip checkbox), as on the LTX HDR gizmos

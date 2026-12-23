@@ -1,0 +1,171 @@
+{
+  "id": "tatami",
+  "label": "Comfy Tatami Material",
+  "blender_only": true,
+  "description": "Comfy Tatami: a texture image, or a text prompt (MiniMax H3 Image makes a seamless texture first), becomes five PBR maps - base colour, normal, height, roughness, AO - and a Blender material.",
+  "usage": [
+    "Image: a flat, top-down, evenly lit surface photo. Trained on 1024 px crops of 2048 px material renders: square textures of 1-2K suit it best.",
+    "Text: describe the surface seen from above. Start like the default: 'Seamless tileable texture, flat top-down orthographic view of ...' and end with 'even soft lighting, no vignette, no perspective'.",
+    "seamless keeps the maps tileable. Turn it off for an image that doesn't tile, so its opposite edges don't blend.",
+    "License (checked 2026-12): Comfy Tatami and Qwen-Image-Edit 2509 are Apache-2.0. Text mode also uses MiniMax H3 Image: MiniMax's written permission above $1M annual revenue or for hosted services."
+  ],
+  "api": "tatami.api.json",
+  "suffix": "Tatami",
+  "read": {
+    "node": "1"
+  },
+  "write": {
+    "node": "201"
+  },
+  "maps": {
+    "basecolor": "201",
+    "normal": "202",
+    "height": "203",
+    "roughness": "204",
+    "ao": "205",
+    "texture": "206"
+  },
+  "text_source": [
+    "124",
+    0
+  ],
+  "image_source": [
+    "2",
+    0
+  ],
+  "source_inputs": [
+    [
+      "101",
+      "pixels"
+    ],
+    [
+      "105",
+      "pixels"
+    ],
+    [
+      "109",
+      "pixels"
+    ]
+  ],
+  "text_nodes": [
+    "113",
+    "114",
+    "115",
+    "116",
+    "117",
+    "118",
+    "119",
+    "123",
+    "124",
+    "206"
+  ],
+  "image_nodes": [
+    "1",
+    "2"
+  ],
+  "scale_node": "2",
+  "output": {
+    "kind": "image",
+    "colorspace": "Utility - sRGB - Texture"
+  },
+  "knobs": [
+    {
+      "name": "prompt",
+      "label": "prompt",
+      "type": "multiline",
+      "node": "115",
+      "input": "prompt",
+      "default": "Seamless tileable texture, flat top-down orthographic view of weathered grey cobblestones with moss in the gaps, even soft lighting, no vignette, no perspective, photorealistic, highly detailed.",
+      "tooltip": "Text mode: the surface, seen from above."
+    },
+    {
+      "name": "seed",
+      "label": "seed",
+      "type": "int",
+      "default": 42,
+      "node": "117",
+      "input": "seed"
+    },
+    {
+      "name": "texture_size",
+      "label": "texture size",
+      "type": "choice",
+      "values": [
+        "1024",
+        "2048"
+      ],
+      "default": "2048",
+      "targets": [
+        {
+          "node": "115",
+          "input": "width",
+          "map": {
+            "1024": 1024,
+            "2048": 2048
+          }
+        },
+        {
+          "node": "115",
+          "input": "height",
+          "map": {
+            "1024": 1024,
+            "2048": 2048
+          }
+        }
+      ],
+      "tooltip": "Text mode: the generated texture (square)."
+    },
+    {
+      "name": "seamless",
+      "label": "seamless",
+      "type": "bool",
+      "default": true,
+      "targets": [
+        {
+          "node": "54",
+          "input": "tile_x"
+        },
+        {
+          "node": "54",
+          "input": "tile_y"
+        },
+        {
+          "node": "100",
+          "input": "tile_x"
+        },
+        {
+          "node": "100",
+          "input": "tile_y"
+        },
+        {
+          "node": "104",
+          "input": "tile_x"
+        },
+        {
+          "node": "104",
+          "input": "tile_y"
+        },
+        {
+          "node": "108",
+          "input": "tile_x"
+        },
+        {
+          "node": "108",
+          "input": "tile_y"
+        }
+      ],
+      "tooltip": "Keep the maps tileable. Off for an image that doesn't tile. The generated texture is always seamless."
+    },
+    {
+      "name": "max_size",
+      "label": "max size",
+      "type": "int",
+      "default": 2048,
+      "min": 256,
+      "max": 4096,
+      "node": "2",
+      "input": "largest_size",
+      "tooltip": "Image mode: bigger images are scaled down to this long edge (2048 = what it was trained around)."
+    }
+  ]
+}

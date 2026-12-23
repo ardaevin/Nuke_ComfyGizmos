@@ -1,0 +1,818 @@
+{
+ "1": {
+  "inputs": {
+   "source": "",
+   "frame_mode": "single",
+   "input_colorspace": "ACES - ACES2065-1",
+   "output_colorspace": "Utility - sRGB - Texture",
+   "raw_data": false,
+   "start_frame": 0,
+   "end_frame": 0,
+   "frame_shift": 0,
+   "missing_frames": "black",
+   "edge_mode": "hold",
+   "fps": 0
+  },
+  "class_type": "OCIORead"
+ },
+ "2": {
+  "class_type": "ImageScaleToMaxDimension",
+  "inputs": {
+   "image": [
+    "1",
+    0
+   ],
+   "upscale_method": "area",
+   "largest_size": 2048
+  }
+ },
+ "49": {
+  "inputs": {
+   "lora_name": "comfy_tatami_basecolor.safetensors",
+   "strength_model": 1,
+   "model": [
+    "53",
+    0
+   ]
+  },
+  "class_type": "LoraLoaderModelOnly"
+ },
+ "50": {
+  "inputs": {
+   "conditioning_name": "marigold_v2_albedo_conditioning.safetensors"
+  },
+  "class_type": "ConditioningLoader"
+ },
+ "51": {
+  "inputs": {
+   "vae_name": "marigold_v2_albedo_vae.safetensors"
+  },
+  "class_type": "VAELoader"
+ },
+ "52": {
+  "inputs": {
+   "unet_name": "qwen_image_edit_2509_fp8_e4m3fn.safetensors",
+   "weight_dtype": "default"
+  },
+  "class_type": "UNETLoader"
+ },
+ "53": {
+  "inputs": {
+   "shift": 1.73,
+   "sampling": "img_to_img_velocity",
+   "model": [
+    "54",
+    0
+   ]
+  },
+  "class_type": "ModelSamplingAuraFlow"
+ },
+ "54": {
+  "inputs": {
+   "tile_x": true,
+   "tile_y": true,
+   "model": [
+    "52",
+    0
+   ]
+  },
+  "class_type": "SeamlessTiling"
+ },
+ "55": {
+  "inputs": {
+   "lora_name": "comfy_tatami_roughness.safetensors",
+   "strength_model": 1,
+   "model": [
+    "53",
+    0
+   ]
+  },
+  "class_type": "LoraLoaderModelOnly"
+ },
+ "56": {
+  "inputs": {
+   "model": [
+    "55",
+    0
+   ],
+   "conditioning": [
+    "50",
+    0
+   ]
+  },
+  "class_type": "BasicGuider"
+ },
+ "57": {
+  "inputs": {},
+  "class_type": "DisableNoise"
+ },
+ "58": {
+  "inputs": {
+   "sampler_name": "euler"
+  },
+  "class_type": "KSamplerSelect"
+ },
+ "59": {
+  "inputs": {
+   "model": [
+    "49",
+    0
+   ],
+   "conditioning": [
+    "50",
+    0
+   ]
+  },
+  "class_type": "BasicGuider"
+ },
+ "60": {
+  "inputs": {
+   "sigmas": "0.5, 0"
+  },
+  "class_type": "ManualSigmas"
+ },
+ "62": {
+  "inputs": {
+   "noise": [
+    "57",
+    0
+   ],
+   "guider": [
+    "56",
+    0
+   ],
+   "sampler": [
+    "58",
+    0
+   ],
+   "sigmas": [
+    "60",
+    0
+   ],
+   "latent_image": [
+    "101",
+    0
+   ]
+  },
+  "class_type": "SamplerCustomAdvanced"
+ },
+ "63": {
+  "inputs": {
+   "noise": [
+    "57",
+    0
+   ],
+   "guider": [
+    "59",
+    0
+   ],
+   "sampler": [
+    "58",
+    0
+   ],
+   "sigmas": [
+    "60",
+    0
+   ],
+   "latent_image": [
+    "101",
+    0
+   ]
+  },
+  "class_type": "SamplerCustomAdvanced"
+ },
+ "67": {
+  "inputs": {
+   "prediction": "albedo",
+   "image": [
+    "102",
+    0
+   ]
+  },
+  "class_type": "MarigoldV2PostProcess"
+ },
+ "68": {
+  "inputs": {
+   "lora_name": "comfy_tatami_ao.safetensors",
+   "strength_model": 1,
+   "model": [
+    "53",
+    0
+   ]
+  },
+  "class_type": "LoraLoaderModelOnly"
+ },
+ "70": {
+  "inputs": {
+   "lora_name": "comfy_tatami_height.safetensors",
+   "strength_model": 1,
+   "model": [
+    "53",
+    0
+   ]
+  },
+  "class_type": "LoraLoaderModelOnly"
+ },
+ "71": {
+  "inputs": {
+   "conditioning_name": "marigold_v2_depth_conditioning.safetensors"
+  },
+  "class_type": "ConditioningLoader"
+ },
+ "72": {
+  "inputs": {
+   "vae_name": "marigold_v2_depth_log_stage2_vae.safetensors"
+  },
+  "class_type": "VAELoader"
+ },
+ "73": {
+  "inputs": {
+   "model": [
+    "68",
+    0
+   ],
+   "conditioning": [
+    "71",
+    0
+   ]
+  },
+  "class_type": "BasicGuider"
+ },
+ "74": {
+  "inputs": {
+   "noise": [
+    "57",
+    0
+   ],
+   "guider": [
+    "73",
+    0
+   ],
+   "sampler": [
+    "58",
+    0
+   ],
+   "sigmas": [
+    "60",
+    0
+   ],
+   "latent_image": [
+    "105",
+    0
+   ]
+  },
+  "class_type": "SamplerCustomAdvanced"
+ },
+ "75": {
+  "inputs": {
+   "model": [
+    "70",
+    0
+   ],
+   "conditioning": [
+    "71",
+    0
+   ]
+  },
+  "class_type": "BasicGuider"
+ },
+ "78": {
+  "inputs": {
+   "noise": [
+    "57",
+    0
+   ],
+   "guider": [
+    "75",
+    0
+   ],
+   "sampler": [
+    "58",
+    0
+   ],
+   "sigmas": [
+    "60",
+    0
+   ],
+   "latent_image": [
+    "105",
+    0
+   ]
+  },
+  "class_type": "SamplerCustomAdvanced"
+ },
+ "81": {
+  "inputs": {
+   "prediction": "depth",
+   "image": [
+    "106",
+    0
+   ]
+  },
+  "class_type": "MarigoldV2PostProcess"
+ },
+ "83": {
+  "inputs": {
+   "lora_name": "comfy_tatami_normal.safetensors",
+   "strength_model": 1,
+   "model": [
+    "53",
+    0
+   ]
+  },
+  "class_type": "LoraLoaderModelOnly"
+ },
+ "84": {
+  "inputs": {
+   "conditioning_name": "marigold_v2_normals_conditioning.safetensors"
+  },
+  "class_type": "ConditioningLoader"
+ },
+ "85": {
+  "inputs": {
+   "vae_name": "marigold_v2_normals_vae.safetensors"
+  },
+  "class_type": "VAELoader"
+ },
+ "86": {
+  "inputs": {
+   "model": [
+    "83",
+    0
+   ],
+   "conditioning": [
+    "84",
+    0
+   ]
+  },
+  "class_type": "BasicGuider"
+ },
+ "88": {
+  "inputs": {
+   "noise": [
+    "57",
+    0
+   ],
+   "guider": [
+    "86",
+    0
+   ],
+   "sampler": [
+    "58",
+    0
+   ],
+   "sigmas": [
+    "60",
+    0
+   ],
+   "latent_image": [
+    "109",
+    0
+   ]
+  },
+  "class_type": "SamplerCustomAdvanced"
+ },
+ "90": {
+  "inputs": {
+   "prediction": "normals",
+   "image": [
+    "110",
+    0
+   ]
+  },
+  "class_type": "MarigoldV2PostProcess"
+ },
+ "100": {
+  "inputs": {
+   "tile_x": true,
+   "tile_y": true,
+   "vae": [
+    "51",
+    0
+   ]
+  },
+  "class_type": "SeamlessTilingVAE"
+ },
+ "101": {
+  "inputs": {
+   "pixels": [
+    "2",
+    0
+   ],
+   "vae": [
+    "100",
+    0
+   ]
+  },
+  "class_type": "VAEEncode"
+ },
+ "102": {
+  "inputs": {
+   "samples": [
+    "63",
+    0
+   ],
+   "vae": [
+    "100",
+    0
+   ]
+  },
+  "class_type": "VAEDecode"
+ },
+ "103": {
+  "inputs": {
+   "samples": [
+    "62",
+    0
+   ],
+   "vae": [
+    "100",
+    0
+   ]
+  },
+  "class_type": "VAEDecode"
+ },
+ "104": {
+  "inputs": {
+   "tile_x": true,
+   "tile_y": true,
+   "vae": [
+    "72",
+    0
+   ]
+  },
+  "class_type": "SeamlessTilingVAE"
+ },
+ "105": {
+  "inputs": {
+   "pixels": [
+    "2",
+    0
+   ],
+   "vae": [
+    "104",
+    0
+   ]
+  },
+  "class_type": "VAEEncode"
+ },
+ "106": {
+  "inputs": {
+   "samples": [
+    "78",
+    0
+   ],
+   "vae": [
+    "104",
+    0
+   ]
+  },
+  "class_type": "VAEDecode"
+ },
+ "107": {
+  "inputs": {
+   "samples": [
+    "74",
+    0
+   ],
+   "vae": [
+    "104",
+    0
+   ]
+  },
+  "class_type": "VAEDecode"
+ },
+ "108": {
+  "inputs": {
+   "tile_x": true,
+   "tile_y": true,
+   "vae": [
+    "85",
+    0
+   ]
+  },
+  "class_type": "SeamlessTilingVAE"
+ },
+ "109": {
+  "inputs": {
+   "pixels": [
+    "2",
+    0
+   ],
+   "vae": [
+    "108",
+    0
+   ]
+  },
+  "class_type": "VAEEncode"
+ },
+ "110": {
+  "inputs": {
+   "samples": [
+    "88",
+    0
+   ],
+   "vae": [
+    "108",
+    0
+   ]
+  },
+  "class_type": "VAEDecode"
+ },
+ "113": {
+  "inputs": {
+   "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "class_type": "UNETLoader"
+ },
+ "114": {
+  "inputs": {
+   "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+   "type": "minimax",
+   "device": "default"
+  },
+  "class_type": "CLIPLoader"
+ },
+ "115": {
+  "inputs": {
+   "prompt": "",
+   "width": 2048,
+   "height": 2048,
+   "clip": [
+    "114",
+    0
+   ]
+  },
+  "class_type": "MiniMaxH3ImageConditioning"
+ },
+ "116": {
+  "inputs": {
+   "tile_x": true,
+   "tile_y": true,
+   "model": [
+    "113",
+    0
+   ]
+  },
+  "class_type": "SeamlessTiling"
+ },
+ "117": {
+  "inputs": {
+   "seed": 42,
+   "steps": 6,
+   "cfg": 1,
+   "sampler_name": "euler",
+   "scheduler": "simple",
+   "denoise": 1,
+   "model": [
+    "116",
+    0
+   ],
+   "positive": [
+    "115",
+    0
+   ],
+   "negative": [
+    "119",
+    0
+   ],
+   "latent_image": [
+    "115",
+    1
+   ]
+  },
+  "class_type": "KSampler"
+ },
+ "118": {
+  "inputs": {
+   "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+  },
+  "class_type": "VAELoader"
+ },
+ "119": {
+  "inputs": {
+   "conditioning": [
+    "115",
+    0
+   ]
+  },
+  "class_type": "ConditioningZeroOut"
+ },
+ "123": {
+  "inputs": {
+   "tile_x": true,
+   "tile_y": true,
+   "vae": [
+    "118",
+    0
+   ]
+  },
+  "class_type": "SeamlessTilingVAE"
+ },
+ "124": {
+  "inputs": {
+   "samples": [
+    "117",
+    0
+   ],
+   "vae": [
+    "123",
+    0
+   ]
+  },
+  "class_type": "VAEDecode"
+ },
+ "201": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "png",
+   "video_codec": "prores_4444",
+   "bit_depth": "8",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": false,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 24,
+   "render_nonce": "",
+   "images": [
+    "67",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Write basecolor"
+  }
+ },
+ "202": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "png",
+   "video_codec": "prores_4444",
+   "bit_depth": "8",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": true,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 24,
+   "render_nonce": "",
+   "images": [
+    "90",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Write normal"
+  }
+ },
+ "203": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "png",
+   "video_codec": "prores_4444",
+   "bit_depth": "16",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": true,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 24,
+   "render_nonce": "",
+   "images": [
+    "81",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Write height"
+  }
+ },
+ "204": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "png",
+   "video_codec": "prores_4444",
+   "bit_depth": "8",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": true,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 24,
+   "render_nonce": "",
+   "images": [
+    "103",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Write roughness"
+  }
+ },
+ "205": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "png",
+   "video_codec": "prores_4444",
+   "bit_depth": "8",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": true,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 24,
+   "render_nonce": "",
+   "images": [
+    "107",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Write ao"
+  }
+ },
+ "206": {
+  "inputs": {
+   "profile": "none",
+   "from_colorspace": "Utility - sRGB - Texture",
+   "output_colorspace": "ACES - ACES2065-1",
+   "container": "sequence",
+   "still_format": "png",
+   "video_codec": "prores_4444",
+   "bit_depth": "8",
+   "compression": "zip",
+   "auto_range": true,
+   "first_frame": 1,
+   "last_frame": 0,
+   "start_number": 1,
+   "source_start": 1,
+   "raw_data": false,
+   "colorspace_in_name": false,
+   "output_folder": "",
+   "filename": "",
+   "auto_colorspace": false,
+   "fps": 24,
+   "render_nonce": "",
+   "images": [
+    "124",
+    0
+   ]
+  },
+  "class_type": "OCIOWrite",
+  "_meta": {
+   "title": "Write texture"
+  }
+ }
+}

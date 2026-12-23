@@ -22,7 +22,8 @@ bl_info = {
     "version": (0, 1, 0),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar > ComfyGizmos",
-    "description": "ComfyUI workflows driven from the camera view (Nano Banana Pro, LTX Layout)",
+    "description": "ComfyUI workflows driven from the camera view (Nano Banana, Ideogram, H3 Image, LTX Layout), "
+                   "and Comfy Tatami PBR materials",
     "category": "3D View",
 }
 
@@ -55,7 +56,7 @@ BLENDER_WORKFLOWS = {
                         # buttons under the output: (workflow, its still, label) - the output becomes that still
                         "send_to": [("ltx_layout", "first", "Send to LTX Layout to Render")],
                         # 'Style ref' next to each reference: adds this line ({} = its image number) to the prompt
-                        "style_refs": "Use image_{} as style reference.",
+                        "style_refs": "Use image {} as style reference.",
                         "defaults":{"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
                                                "camera angle and every object\u2019s shape and position."}},
     # Nano Banana 3: as Nano Banana Pro (no temperature: NB3 refuses it); thinking stays in the main knobs.
@@ -64,7 +65,7 @@ BLENDER_WORKFLOWS = {
                      "choices": {"mode": ["edit", "transparent", "upscale"]},
                      "advanced": ["image_size", "timeout"], "auto_size": "image_size",
                      "send_to": [("ltx_layout", "first", "Send to LTX Layout to Render")],
-                     "style_refs": "Use image_{} as style reference.",
+                     "style_refs": "Use image {} as style reference.",
                      "defaults": {"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
                                             "camera angle and every object’s shape and position."}},
     # Ideogram 4.6 (local, non-commercial): megapixels as H3's; snapback off by default here - a render-to-photo
@@ -1730,9 +1731,13 @@ def register():
     _PREVIEWS = bpy.utils.previews.new()
     if not bpy.app.timers.is_registered(_tick):
         bpy.app.timers.register(_tick, first_interval=1.0, persistent=True)
+    from . import tatami                           # Comfy Tatami: image / text -> PBR material (its own panel)
+    tatami.register()
 
 
 def unregister():
+    from . import tatami
+    tatami.unregister()
     for job in _JOBS.values():
         job["stop"] = True
     _JOBS.clear()

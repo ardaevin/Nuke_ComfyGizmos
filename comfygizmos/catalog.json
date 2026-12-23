@@ -4,7 +4,9 @@
   "TextGenerateV2": "0.44.0",
   "MiniMaxH3ImageConditioning": "0.45.0",
   "Ideogram46MagicPrompt": "0.48.0",
-  "Ideogram46Snapback": "0.48.0"
+  "Ideogram46Snapback": "0.48.0",
+  "SeamlessTiling": "0.49.0",
+  "SeamlessTilingVAE": "0.49.0"
  },
  "models": {
   "ltx-2.5-22b-distilled-transformer-bf16.safetensors": {
@@ -458,6 +460,90 @@
     }
    ]
   },
+  "qwen_image_edit_2509_fp8_e4m3fn.safetensors": {
+   "folder": "diffusion_models",
+   "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit/resolve/main/split_files/diffusion_models/qwen_image_edit_2509_fp8_e4m3fn.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit",
+   "size": 20430698424,
+   "gated": false
+  },
+  "comfy_tatami_basecolor.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/loras/comfy_tatami_basecolor.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 1703764632,
+   "gated": false
+  },
+  "comfy_tatami_normal.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/loras/comfy_tatami_normal.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 1703764632,
+   "gated": false
+  },
+  "comfy_tatami_height.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/loras/comfy_tatami_height.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 1703764632,
+   "gated": false
+  },
+  "comfy_tatami_roughness.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/loras/comfy_tatami_roughness.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 1703764632,
+   "gated": false
+  },
+  "comfy_tatami_ao.safetensors": {
+   "folder": "loras",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/loras/comfy_tatami_ao.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 1703764632,
+   "gated": false
+  },
+  "marigold_v2_albedo_conditioning.safetensors": {
+   "folder": "embeddings",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/embeddings/marigold_v2_albedo_conditioning.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 2573432,
+   "gated": false
+  },
+  "marigold_v2_depth_conditioning.safetensors": {
+   "folder": "embeddings",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/embeddings/marigold_v2_depth_conditioning.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 2422904,
+   "gated": false
+  },
+  "marigold_v2_normals_conditioning.safetensors": {
+   "folder": "embeddings",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/embeddings/marigold_v2_normals_conditioning.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 2537592,
+   "gated": false
+  },
+  "marigold_v2_albedo_vae.safetensors": {
+   "folder": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/vae/marigold_v2_albedo_vae.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 253806278,
+   "gated": false
+  },
+  "marigold_v2_depth_log_stage2_vae.safetensors": {
+   "folder": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/vae/marigold_v2_depth_log_stage2_vae.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 253806278,
+   "gated": false
+  },
+  "marigold_v2_normals_vae.safetensors": {
+   "folder": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/main/vae/marigold_v2_normals_vae.safetensors",
+   "page": "https://huggingface.co/Comfy-Org/Comfy-Tatami",
+   "size": 253806278,
+   "gated": false
+  },
   "depthpro2-h.safetensors": {
    "folder": "depthpro2",
    "url": "https://huggingface.co/apple/DepthPro2-H/resolve/main/model.safetensors",
@@ -688,6 +774,12 @@
    "name": "Depth Pro 2 (non-commercial)",
    "workflows": [
     "depth_pro2"
+   ]
+  },
+  {
+   "name": "Comfy Tatami (Blender add-on)",
+   "workflows": [
+    "tatami"
    ]
   },
   {

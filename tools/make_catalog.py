@@ -21,6 +21,7 @@ H3 = "Comfy-Org/MiniMax-H3"
 H3I = "Comfy-Org/MiniMax-H3-Image"
 FLUX = "black-forest-labs/flux-3-image-klein-comfy"
 IDEO = "ideogram-ai/Ideogram-4.6-dev-Comfy"     # gated, non-commercial licence
+TATAMI = "Comfy-Org/Comfy-Tatami"
 K6SR = "kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers"
 K6SR_DIR = "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/"     # the Diffusers bundle, kept whole under diffusion_models
 K6SR_CONFIGS = ["model_index.json", "scheduler/scheduler_config.json", "transformer/config.json", "vae/config.json",
@@ -129,6 +130,17 @@ SOURCES = {
         ("diffusion_models", K6SR, "vae/diffusion_pytorch_model.safetensors", K6SR_CONFIGS),
     K6SR_DIR + "latent_upscaler/diffusion_pytorch_model.safetensors":
         ("diffusion_models", K6SR, "latent_upscaler/diffusion_pytorch_model.safetensors", K6SR_CONFIGS),
+    # Comfy Tatami (Blender add-on): Qwen-Image-Edit 2509 + one LoRA per map, Marigold V2 conditionings and VAEs
+    "qwen_image_edit_2509_fp8_e4m3fn.safetensors":
+        ("diffusion_models", "Comfy-Org/Qwen-Image-Edit", "split_files/diffusion_models/qwen_image_edit_2509_fp8_e4m3fn.safetensors"),
+    **{"comfy_tatami_{}.safetensors".format(m): ("loras", TATAMI, "loras/comfy_tatami_{}.safetensors".format(m))
+       for m in ("basecolor", "normal", "height", "roughness", "ao")},
+    **{"marigold_v2_{}_conditioning.safetensors".format(m):
+           ("embeddings", TATAMI, "embeddings/marigold_v2_{}_conditioning.safetensors".format(m))
+       for m in ("albedo", "depth", "normals")},
+    **{n: ("vae", TATAMI, "vae/" + n) for n in ("marigold_v2_albedo_vae.safetensors",
+                                                "marigold_v2_depth_log_stage2_vae.safetensors",
+                                                "marigold_v2_normals_vae.safetensors")},
     # Apple Depth Pro 2 (research-only weights): the repos all name the file model.safetensors
     "depthpro2-h.safetensors": ("depthpro2", "apple/DepthPro2-H", "model.safetensors",
                                 [("depthpro2-focal.safetensors", "apple/DepthPro2-focal", "model.safetensors")]),
@@ -210,13 +222,15 @@ FAMILIES = [
     ("Google (Vertex AI, no local models)", ["nano_banana2", "nano_banana_pro", "nano_banana3", "veo31_i2v", "veo31_r2v", "gemini31_pro"]),
     ("Depth and normals", ["vda_depth", "dsine_normals", "normalcrafter"]),
     ("Depth Pro 2 (non-commercial)", ["depth_pro2"]),
+    ("Comfy Tatami (Blender add-on)", ["tatami"]),
     ("Kandinsky upscalers", ["kandinsky_sr", "kandinsky_vsr"]),
 ]
 
 MIN_COMFYUI = "0.41.0"
 # ComfyUI's own nodes that came later than MIN_COMFYUI: only the gizmos that use them need the newer version.
 NODE_VERSIONS = {"TextGenerateV2": "0.44.0", "MiniMaxH3ImageConditioning": "0.45.0",
-                 "Ideogram46MagicPrompt": "0.48.0", "Ideogram46Snapback": "0.48.0"}
+                 "Ideogram46MagicPrompt": "0.48.0", "Ideogram46Snapback": "0.48.0",
+                 "SeamlessTiling": "0.49.0", "SeamlessTilingVAE": "0.49.0"}
 
 
 def _repo_files(repo, cache={}):

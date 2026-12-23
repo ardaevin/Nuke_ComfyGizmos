@@ -157,3 +157,47 @@ def output_text(outputs, node_id):
         return ""
     texts = (outputs.get(node_id) or {}).get("text") or []
     return "\n".join(str(t) for t in texts).strip()
+
+
+def build_tatami_prompt(folder, wf, values, mode, source, scale, out_dir, stem):
+    """Comfy Tatami (one graph, two sources). mode 'image': source = an image file, scale = whether to scale it
+    down to 'max size' first; mode 'text': MiniMax H3 Image makes the texture from the prompt. Every map gets its
+    own OCIO Write: <out_dir>/<stem>_<map>. Returns (prompt, {map: Write node id})."""
+    with open(os.path.join(folder, wf["api"]), encoding="utf-8") as f:
+        prompt = _swap_models(json.load(f))
+    for spec, _ in knob_specs(wf):
+        val = values[spec["name"]]
+        if spec["type"] == "bool":
+            val = bool(val)
+        for t in spec.get("targets") or [{"node": spec["node"], "input": spec["input"]}]:
+            if t["node"] in prompt:
+                prompt[t["node"]]["inputs"][t["input"]] = t["map"].get(str(val), val) if "map" in t else val
+    text = mode == "text"
+    for nid in wf["image_nodes"] if text else wf["text_nodes"]:
+        prompt.pop(nid, None)
+    if text:
+        src = list(wf["text_source"])
+    else:
+        prompt[wf["read"]["node"]]["inputs"].update({
+            "source": source, "frame_mode": "single", "raw_data": False, "start_frame": 1, "end_frame": 1,
+            "frame_shift": 1, "fps": 24.0, "missing_frames": "black", "edge_mode": "hold",
+            "input_colorspace": TEX, "output_colorspace": TEX,
+        })
+        src = list(wf["image_source"])
+        if not scale:                                    # already small enough: straight from the Read
+            prompt.pop(wf["scale_node"], None)
+            src = [wf["read"]["node"], 0]
+    for nid, inp in wf["source_inputs"]:
+        prompt[nid]["inputs"][inp] = src
+    writes = {}
+    for name, nid in wf["maps"].items():
+        if nid not in prompt:
+            continue
+        prompt[nid]["inputs"].update({
+            "output_folder": out_dir, "filename": "{}_{}".format(stem, name), "container": "sequence",
+            "still_format": "png", "first_frame": 1, "last_frame": 1, "start_number": 1, "source_start": 1,
+            "colorspace_in_name": False, "render_nonce": uuid.uuid4().hex, "profile": "none",
+            "auto_colorspace": False, "from_colorspace": TEX, "output_colorspace": TEX, "fps": 24.0,
+        })
+        writes[name] = nid
+    return prompt, writes
