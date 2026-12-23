@@ -5,7 +5,7 @@
   "usage": [
     "Upscales a frame range x2 or x4 (Kandinsky 6.0 Video SR, 2 diffusion steps per tile).",
     "Whole input range is sent; tick 'input range' to send only first-last. Up to 361 frames (15 s at 24 fps) per render - split longer shots.",
-    "Memory: the whole upscaled shot is held in RAM. HD x2 is fine; HD x4 (8K) or 4K plates need short ranges.",
+    "Memory: the whole upscaled shot is held in RAM, so HD x4 (8K) or 4K plates need short ranges. The node pack as published (0.1.4) can also run out of graphics memory while decoding and crash ComfyUI, even at HD x2 on 32 GB: see github.com/kandinskylab/kandinsky-video-sr/pull/12.",
     "'overlap' is how much the tiles overlap (more = fewer seams, slower).",
     "The model was trained at 24 fps; plates are sent as they are (no frame dropping), so other rates work but are slightly off its training.",
     "The model works in 8 bits and values above 1 are cut going in: the result stays in 0-1. It's for display-range plates, not HDR.",

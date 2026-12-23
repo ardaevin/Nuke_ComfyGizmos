@@ -694,7 +694,14 @@ Either way, comp the result back over the plate only where it changed.
   shots. The frame count is padded to what the model takes and trimmed back,
   and frames are never dropped, so other frame rates than 24 work but are a
   little off its training. The model works in 8 bits and holds the whole
-  upscaled shot in RAM: HD x2 is fine, HD x4 or 4K plates need short ranges.
+  upscaled shot in RAM: HD x4 or 4K plates need short ranges.
+
+  **Known problem (2026-12):** the node pack as published (0.1.4) can run out
+  of graphics memory while decoding and take ComfyUI down with it. On an RTX
+  5090 (32 GB, Windows) HD x2 crashed, and a shorter range didn't help. The
+  fix isn't in the pack yet: see
+  [kandinsky-video-sr#12](https://github.com/kandinskylab/kandinsky-video-sr/pull/12).
+  With a similar fix, 193 HD frames x2 took 45 minutes on that card.
 - **Depth Pro 2**: metric depth in metres from the camera along its axis
   (z-depth), consistent over the shot. With **focal length** 0 the model
   estimates it, one value for the shot; give the lens (mm) and **film back
