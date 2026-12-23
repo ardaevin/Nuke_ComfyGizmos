@@ -691,12 +691,6 @@
    ]
   },
   {
-   "name": "fal.ai (paid API, no local models)",
-   "workflows": [
-    "kling4_i2v"
-   ]
-  },
-  {
    "name": "Kandinsky upscalers",
    "workflows": [
     "kandinsky_sr",

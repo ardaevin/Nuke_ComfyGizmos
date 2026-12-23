@@ -16,9 +16,13 @@ import uuid
 
 import nuke
 
-from . import client, colorspace, models
+from . import client, colorspace, fal, models
 
 WORKFLOW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows")
+# FalGizmos: manifests with "backend": "fal" - they call fal.ai straight from Nuke, no ComfyUI and no API graph.
+# Kept apart from workflows/ so the ComfyUI installer and catalog tools never see them.
+FAL_WORKFLOW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fal_workflows")
+FAL_OUTPUT_SUBPATH = "Comp/Inputs/fal"
 PREFS_FILE = models.PREFS_FILE
 DEFAULT_PREFS = {
     "host": client.DEFAULT_HOST,
@@ -60,8 +64,15 @@ def workflows():
             continue
         with open(path, encoding="utf-8") as f:
             wf = json.load(f)
+        if wf.get("blender_only"):                       # a Blender add-on workflow (Comfy Tatami): no Nuke node
+            continue
         if os.path.isfile(os.path.join(WORKFLOW_DIR, wf["api"])):
             found[wf["id"]] = wf
+    for path in sorted(glob.glob(os.path.join(FAL_WORKFLOW_DIR, "*.json"))):
+        with open(path, encoding="utf-8") as f:
+            wf = json.load(f)
+        wf["backend"] = "fal"
+        found[wf["id"]] = wf
     for old, new in WORKFLOW_ALIASES.items():           # retired workflows: their nodes keep working
         if new in found and old not in found:
             found[old] = found[new]
@@ -83,9 +94,14 @@ def prefs():
 def register_menu():
     """Nodes > ComfyUI > <one entry per workflow picked in the installer (all if none were)>, Check setup."""
     menu = nuke.menu("Nodes").addMenu("ComfyUI")
+    fal_menu = None
     settings = prefs()
     for wf_id, wf in sorted(workflows().items(), key=lambda kv: kv[1]["label"]):
         if wf_id != wf["id"]:                            # an alias of a retired workflow: no menu entry
+            continue
+        if _is_fal(wf):                                  # Nodes > FalGizmos: fal.ai straight from Nuke
+            fal_menu = fal_menu or nuke.menu("Nodes").addMenu("FalGizmos")
+            fal_menu.addCommand(wf["label"], "comfygizmos.create({!r})".format(wf_id))
             continue
         if not models.is_picked(settings, wf_id):
             continue
@@ -101,7 +117,12 @@ def register_menu():
 
 def _enabled_workflows():
     settings = prefs()
-    return {i: wf for i, wf in workflows().items() if i == wf["id"] and models.is_picked(settings, i)}
+    return {i: wf for i, wf in workflows().items()
+            if i == wf["id"] and not _is_fal(wf) and models.is_picked(settings, i)}
+
+
+def _is_fal(wf):
+    return (wf or {}).get("backend") == "fal"
 
 
 def check_setup():
@@ -198,7 +219,7 @@ def create(wf_id):
     group = nuke.createNode("Group", inpanel=False)
     # Nuke uncollides a name by counting up its trailing digits, so 'NanoBanana3' would become 'NanoBanana4':
     # give names that end in a version number a '_1' to count instead (Comfy_NanoBanana3_1, _2, ...)
-    base = "Comfy_" + wf["suffix"]
+    base = ("Fal_" if _is_fal(wf) else "Comfy_") + wf["suffix"]
     group.setName(base + "_1" if base[-1].isdigit() else base)
     group["tile_color"].setValue(TILE_DEFAULT)
     try:
@@ -234,6 +255,9 @@ def create(wf_id):
     _update_range_knobs(group)
     _update_plate_knobs(group)
     _update_label(group)
+    _cm_default(group, wf)
+    if _is_fal(wf):
+        _update_fal_knobs(group, wf)
     group.showControlPanel()
     return group
 
@@ -305,6 +329,12 @@ def knob_changed(group, knob):
         _update_source_knobs(group)
     elif knob.name() in ("cg_hold", "cg_output") and group["cg_result"].value():
         load_result(group)
+    if knob.name() in ("showPanel", "cg_colour_management", "wf_colour_management"):
+        _update_cm_knobs(group)
+    if knob.name() in ("showPanel", "cg_colour_management") or knob.name().startswith("wf_"):
+        wf = workflows().get(group["cg_workflow"].value()) if "cg_workflow" in group.knobs() else None
+        if _is_fal(wf):
+            _update_fal_knobs(group, wf)
 
 
 def _build_internals(group, wf):
@@ -330,9 +360,9 @@ def _build_internals(group, wf):
             src_crop = nuke.nodes.Crop(name="SourceCrop", inputs=[src], disable=True)
             src_crop["reformat"].setValue(True)          # the cropped area becomes the whole (smaller) frame
             src_crop["crop"].setValue(False)             # no 'black outside': bbox = the box, no 1 px black edge
-            _source_write("SourceWrite", src_crop, channels)
+            _source_write("SourceWrite", src_crop, channels, png=_is_fal(wf))
         else:
-            _source_write("SourceWrite", src, channels)
+            _source_write("SourceWrite", src, channels, png=_is_fal(wf))
         number = _ref_offset(wf)
         for ref in wf.get("refs", []):                   # extra arrows: references ('toggle' off = no arrow yet)
             ref_in = None
@@ -455,12 +485,17 @@ def _open_count(group, wf):
     return val in spec["values"]
 
 
-def _source_write(name, inp, channels="rgb"):
-    """Disabled EXR Write used to render an input that can't be sent as-is."""
-    src = nuke.nodes.Write(name=name, inputs=[inp] if inp is not None else [], file_type="exr", disable=True)
+def _source_write(name, inp, channels="rgb", png=False):
+    """Disabled EXR Write used to render an input that can't be sent as-is. png: an 8-bit PNG instead (what fal
+    models take)."""
+    src = nuke.nodes.Write(name=name, inputs=[inp] if inp is not None else [], file_type="png" if png else "exr",
+                           disable=True)
     src["channels"].setValue(channels)
-    src["datatype"].setValue("16 bit half")
-    _set_enum(src, "compression", "Zip (1 scanline)")
+    if png:
+        _set_enum(src, "datatype", "8 bit")
+    else:
+        src["datatype"].setValue("16 bit half")
+        _set_enum(src, "compression", "Zip (1 scanline)")
     return src
 
 
@@ -473,7 +508,7 @@ def _set_enum(node, knob, value):
 
 def _add_knobs(group, wf):
     k = group.addKnob
-    k(nuke.Tab_Knob("comfy", "ComfyUI"))
+    k(nuke.Tab_Knob("comfy", "fal" if _is_fal(wf) else "ComfyUI"))
     t = nuke.Text_Knob("cg_title", "", "<b>{}</b><br>{}".format(wf["label"], wf.get("description", "")))
     k(t)
     wid = nuke.String_Knob("cg_workflow", "workflow", wf["id"])
@@ -583,15 +618,27 @@ def _add_knobs(group, wf):
     out_root.setTooltip("Follows the script: {} is the evaluated project directory (one folder up from the "
                         ".nk when it is empty). A plain path works too.".format(PROJECT_TOKEN))
     k(out_root)
-    out_root.setValue(_default_output_root())
-    if not _is_text(wf):
+    out_root.setValue(_default_output_root(wf))
+    if _has_cm_switch(wf):
+        k(nuke.Text_Knob("cg_cm_label", "Color Management", " "))   # " ": an empty text would draw a divider line
+        cm = _colour_management_knob(_is_fal(wf))
+        cm.clearFlag(nuke.STARTLINE)
+        k(cm)
+    if not _is_text(wf) and not _is_fal(wf):         # fal: the PNG is read back the way it was sent
         out_cs = nuke.String_Knob("cg_out_cs", "output colorspace", _default_out_cs(wf))
         out_cs.setTooltip("Colorspace of the written EXRs and of the Read that loads them. 'raw' = untagged."
                           + ("" if wf["output"].get("convert", True) else
                              " This workflow's output is data (a matte): values are written untouched, only "
                              "labelled with this colorspace.")
                           + (" " + wf["output"]["tooltip"] if wf["output"].get("tooltip") else ""))
+        if "cg_colour_management" in group.knobs():
+            out_cs.clearFlag(nuke.STARTLINE)             # to the right of the ACES Roundtrip checkbox
         k(out_cs)
+        hl = _output_highlights(wf)
+        if hl:
+            hl_knob = _make_knob(_local_default(wf, hl))
+            hl_knob.clearFlag(nuke.STARTLINE)            # to the right of output colorspace
+            k(hl_knob)
     ver = nuke.Int_Knob("cg_version", "version")
     ver.setValue(1)
     ver.setTooltip(("Output version: outputs/<Name>_{0}/<Name>_{0}_<colorspace>_v###. Separate from the source version."
@@ -611,11 +658,15 @@ def _add_knobs(group, wf):
         mode.setTooltip("normals -1..1: decoded vectors (n*2-1), ready for Relight. encoded 0..1: the EXR as "
                         "written. If lighting comes out flipped, negate that channel (e.g. green).")
         k(mode)
-    host =nuke.String_Knob("cg_host", "ComfyUI", prefs()["host"])
-    k(host)
+    if not _is_fal(wf):
+        host = nuke.String_Knob("cg_host", "ComfyUI", prefs()["host"])
+        k(host)
 
     k(nuke.Text_Knob("cg_div_run", ""))
-    render = nuke.PyScript_Knob("cg_render", "Render in ComfyUI", "comfygizmos.render(nuke.thisNode())")
+    render = nuke.PyScript_Knob("cg_render", "Render on fal" if _is_fal(wf) else "Render in ComfyUI",
+                                "comfygizmos.render(nuke.thisNode())")
+    if _is_fal(wf):
+        render.setTooltip("Sends the frame to fal.ai - a paid call on the account whose key is in FAL_KEY.")
     render.setFlag(nuke.STARTLINE)
     k(render)
     k(nuke.PyScript_Knob("cg_cancel", "Cancel", "comfygizmos.cancel(nuke.thisNode())"))
@@ -760,7 +811,8 @@ def _add_workflow_knobs(group, wf):
     enhancer it sits right under the 'refine prompt' checkbox; otherwise where the manifest puts 'advanced'
     (or at the end). Other manifest groups stay collapsible sections of their own."""
     k = group.addKnob
-    specs = wf.get("knobs", [])
+    hl = _output_highlights(wf)                        # that one sits in the output section
+    specs = [s for s in wf.get("knobs", []) if s is not hl]
     enh = wf.get("enhancer")
 
     # split off the manifest's 'advanced' members (up to the next group, or the end)
@@ -794,7 +846,7 @@ def _add_workflow_knobs(group, wf):
             for spec in adv_members:
                 if spec.get("near_refined"):
                     add_one(spec)
-        if not wf.get("no_input"):                     # the override is for what's read in
+        if not wf.get("no_input") and not _is_fal(wf):   # the override is for what ComfyUI reads in
             k(_colorspace_override_knob())
         for spec in adv_members:
             if not (enh and spec.get("near_refined")):
@@ -803,6 +855,11 @@ def _add_workflow_knobs(group, wf):
 
     def add_one(spec):
         k(_make_knob(_local_default(wf, spec)))
+        if _is_fal(wf) and spec["name"] == "model" and wf.get("models"):
+            cost = nuke.Text_Knob("cg_fal_cost", "cost", "")
+            cost.setTooltip("fal's price for the picked model (checked when this gizmo was made). Every render is "
+                            "billed to the account whose key is in FAL_KEY.")
+            k(cost)
         if spec["name"] == "seed" and spec["type"] == "int":
             inc = nuke.Boolean_Knob("cg_seed_increment", "increment", True)
             inc.clearFlag(nuke.STARTLINE)
@@ -829,6 +886,111 @@ def _add_workflow_knobs(group, wf):
             _add_box_knobs(group, wf["boxes"])          # Flux: boxes follow the advanced section
     if group_open:
         k(nuke.Tab_Knob("wf_group_end", "", nuke.TABENDGROUP))
+
+
+CM_LABEL = "ACES Roundtrip"
+
+
+def _has_cm_switch(wf):
+    """'colour management' switch: gizmos whose result is a display-referred picture. Not data (depth, normals,
+    mattes), text replies or HDR makers (output 'no_colour_management': their result has to come back through
+    ACES)."""
+    out = wf.get("output", {})
+    return (out.get("kind") == "image" and not out.get("raw") and out.get("convert", True)
+            and not out.get("no_colour_management") and not wf.get("blender_only"))
+
+
+def _nuke_aces():
+    """(is ACES, what Nuke is on): OCIO colour management with an ACES config or working space. Nuke 14+'s
+    default CG config is ACES-based (working space ACEScg), so it counts too."""
+    root = nuke.root()
+
+    def val(name):
+        try:
+            return str(root[name].value()) if name in root.knobs() else ""
+        except Exception:
+            return ""
+    mode, config, working = val("colorManagement"), val("OCIO_config"), val("workingSpaceLUT")
+    if mode and mode.lower() != "ocio":
+        return False, "Nuke colour management (not OCIO)"
+    if not (config or working):
+        return False, "no OCIO config"
+    aces = any("aces" in s.lower() for s in (config, working)) or "cg-config" in config.lower()
+    return aces, "{} / working space {}".format(config or "OCIO", working or "?")
+
+
+def _nuke_has_colorspace(name):
+    """Whether Nuke's OCIO config has this colorspace (read from the working space menu)."""
+    try:
+        values = nuke.root()["workingSpaceLUT"].values()
+    except Exception:
+        return False
+    return name in {v.split("\t")[0].split("/")[-1].strip() for v in values}
+
+
+def _cm_default(group, wf):
+    """New node: 'ACES Roundtrip' follows Nuke's setup; FalGizmos also fall back to highlights clip when
+    roll off (ACES 1.x 'Output - sRGB') isn't in Nuke's config. Said in the status line."""
+    if "cg_colour_management" not in group.knobs():
+        return
+    aces, what = _nuke_aces()
+    group["cg_colour_management"].setValue(aces)
+    _update_cm_knobs(group)
+    text = "Nuke is {}in ACES ({}): ACES Roundtrip {}".format("" if aces else "not ", what,
+                                                                   "on" if aces else "off")
+    if _is_fal(wf) and aces and "wf_highlights" in group.knobs() and not _nuke_has_colorspace("Output - sRGB"):
+        group["wf_highlights"].setValue("clip")
+        text += "; highlights set to clip (no ACES 1.x 'Output - sRGB' for roll off)"
+    _set_status(group, text)
+
+
+def _output_highlights(wf):
+    """The manifest's 'highlights' knob when it belongs beside 'output colorspace': ComfyUI gizmos with the ACES
+    Roundtrip checkbox. Elsewhere (depth, normals, mattes, text) it only shapes the input and stays in settings;
+    FalGizmos have no 'output colorspace' to put it next to. None = leave it where the manifest has it."""
+    if not _has_cm_switch(wf) or _is_fal(wf):
+        return None
+    return next((s for s in wf.get("knobs", []) if s["name"] == "highlights"), None)
+
+
+def _update_cm_knobs(group):
+    """'output colorspace' and 'highlights' do nothing without the ACES round trip (plain sRGB both ways): greyed
+    out then. Older nodes also get the checkbox's current name."""
+    if "cg_colour_management" in group.knobs() and group["cg_colour_management"].label() != CM_LABEL:
+        group["cg_colour_management"].setLabel(CM_LABEL)
+    for name in ("cg_out_cs", "wf_highlights"):
+        if name in group.knobs():
+            group[name].setEnabled(not _cm_off(group))
+
+
+def _cm_mismatch(group):
+    """A warning for the status line when 'ACES Roundtrip' doesn't match Nuke's setup ('' when it does)."""
+    if "cg_colour_management" not in group.knobs():
+        return ""
+    aces, _what = _nuke_aces()
+    on = bool(group["cg_colour_management"].value())
+    if on and not aces:
+        return "warning: ACES Roundtrip is on but Nuke isn't in ACES"
+    if aces and not on:
+        return "note: ACES Roundtrip is off in an ACES script"
+    return ""
+
+
+def _colour_management_knob(fal_gizmo=False):
+    cm = nuke.Boolean_Knob("cg_colour_management", CM_LABEL, True)
+    if fal_gizmo:
+        cm.setTooltip("On (default): the frame goes to fal through the ACES display transform and comes back "
+                      "through its inverse ('highlights' decides roll off or clip). Off: no ACES round trip - "
+                      "plain sRGB both ways (no tone curve), 'highlights' does nothing. A plain Read with 'raw' "
+                      "ticked is sent and read back raw, pixels untouched. Files get 'srgb' / 'raw' in their "
+                      "names.")
+        return cm
+    cm.setTooltip("On (default): ComfyUI converts the inputs from ACES and back (with 'highlights', where the "
+                  "gizmo has it, deciding clip or roll off). Off: no ACES at all - Nuke writes the inputs as plain "
+                  "sRGB (no tone curve) and reads the result back as sRGB; ComfyUI passes the pixels through "
+                  "untouched; 'highlights' and 'output colorspace' do nothing. Like working without ACES. A plain "
+                  "Read with 'raw' ticked is sent as it is. Sources and results get 'sRGB' in their names.")
+    return cm
 
 
 def _colorspace_override_knob():
@@ -956,7 +1118,7 @@ def _local_default(wf, spec):
 def _make_knob(spec):
     name, label, kind = "wf_" + spec["name"], spec.get("label", spec["name"]), spec["type"]
     if kind == "divider":
-        return nuke.Text_Knob("wf_" + spec["name"], label)
+        return nuke.Text_Knob("wf_" + spec["name"], label, spec.get("text", ""))
     if kind == "group":                              # collapsible (closed) section up to the next group / the end
         return nuke.Tab_Knob(name, label, nuke.TABBEGINCLOSEDGROUP)
     if kind == "multiline":
@@ -964,6 +1126,8 @@ def _make_knob(spec):
     elif kind == "int":
         knob = nuke.Int_Knob(name, label)
         knob.setValue(int(spec.get("default", 0)))
+        if "min" in spec and "max" in spec:
+            knob.setRange(int(spec["min"]), int(spec["max"]))
     elif kind == "float":
         knob = nuke.Double_Knob(name, label)
         knob.setRange(float(spec.get("min", 0.0)), float(spec.get("max", 1.0)))
@@ -1010,9 +1174,10 @@ def _script_dir():
     return os.path.dirname(os.path.abspath(name)).replace("\\", "/")
 
 
-def _default_output_root():
-    """What the knob shows: a reference to the project directory, not a fixed path."""
-    return "{}/{}".format(PROJECT_TOKEN, prefs()["output_subpath"].strip("/"))
+def _default_output_root(wf=None):
+    """What the knob shows: a reference to the project directory, not a fixed path. FalGizmos: Comp/Inputs/fal."""
+    sub = FAL_OUTPUT_SUBPATH if _is_fal(wf) else prefs()["output_subpath"]
+    return "{}/{}".format(PROJECT_TOKEN, sub.strip("/"))
 
 
 def _shot_root():
@@ -1025,7 +1190,7 @@ def _output_root(group):
     knob = group["cg_out_root"]
     text = knob.value().strip()
     if not text:
-        text = _default_output_root()
+        text = _default_output_root(workflows().get(group["cg_workflow"].value()))
         knob.setValue(text)
     if PROJECT_TOKEN in text:
         # project_directory often holds an expression itself - use its evaluated value
@@ -1192,10 +1357,34 @@ def _crop_on(group):
     return "cg_crop_on" in group.knobs() and bool(group["cg_crop_on"].value())
 
 
+# 'colour management' off: Nuke turns the inputs into sRGB-encoded pixels and reads the result back as sRGB;
+# ComfyUI's OCIO nodes pass the pixels through raw. No ACES output transform anywhere, so no highlight roll-off.
+CM_OFF_TAG = "sRGB"
+
+
+def _cm_off(group):
+    """The 'colour management' checkbox (advanced) is off."""
+    return any(name in group.knobs() and not group[name].value()
+               for name in ("cg_colour_management", "wf_colour_management"))   # wf_: first test nodes
+
+
+def _srgb_names():
+    """sRGB (texture, no tone curve) in any config: ACES 1.2 / 1.3 / 2.0 spellings, then nuke-default's 'sRGB'."""
+    return colorspace.equivalents("Utility - sRGB - Texture") + ["sRGB"]
+
+
 def _update_source_knobs(group):
     """Source version only matters when an input has to be rendered - grey it out when every connected
     input (plate and refs) is a plain Read."""
-    needs_render = any(group.input(i) is not None and _direct_read(group, i) is None
+    if _is_fal(workflows().get(group["cg_workflow"].value())):
+        for name in ("cg_src_version", "cg_src_version_up"):
+            if name in group.knobs():
+                group[name].setEnabled(True)               # fal: the input is always rendered to a PNG
+        return
+    cm_off = _cm_off(group)
+    needs_render = any(group.input(i) is not None and (_direct_read(group, i) is None or
+                                                       (cm_off and not _direct_read(group, i)["raw"].value()) or
+                                                       not _bbox_is_format(_direct_read(group, i)))
                        for i in range(group.inputs())) or _crop_on(group)
     for name in ("cg_src_version", "cg_src_version_up"):
         if name in group.knobs():
@@ -1244,6 +1433,46 @@ def plate_name(path):
     return re.sub(r"[._-]?(%0?\d*d|#+|@+)$", "", name)
 
 
+def _bbox_is_format(node):
+    """The node's bounding box is exactly its format. An EXR whose data window is smaller (a 4K picture placed
+    on an 8K canvas) or bigger (overscan) is not: ComfyUI's OCIO Read loads only the data window."""
+    try:
+        b, f = node.bbox(), node.format()
+        x, y, w, h = (b.x(), b.y(), b.w(), b.h()) if hasattr(b, "x") else tuple(b)
+        return (int(x), int(y), int(w), int(h)) == (0, 0, f.width(), f.height())
+    except Exception:
+        return True
+
+
+def _full_frame(group, write):
+    """Put a chain in front of a source Write so the file's data window is exactly the input's format: black
+    where the picture has no pixels, overscan cut off. Added at render time, so older nodes get it too.
+    (Multiply 0 -> Crop to format = zeros over the whole format; Merge plus with bbox B = the input inside its
+    own bbox, black outside it.)"""
+    up = write.input(0)
+    if up is None or up.name() == write.name() + "_FullFrame":
+        return
+    group.begin()
+    try:
+        zero = nuke.nodes.Multiply(name=write.name() + "_Zero", inputs=[up])
+        zero["channels"].setValue("all")
+        zero["value"].setValue(0)
+        grow = nuke.nodes.Crop(name=write.name() + "_Grow", inputs=[zero])
+        grow["reformat"].setValue(False)
+        grow["crop"].setValue(False)
+        for i, expr in enumerate(("0", "0", "input.width", "input.height")):
+            grow["box"].setExpression(expr, i)
+        merge = nuke.nodes.Merge2(name=write.name() + "_FullFrame", inputs=[grow, up])   # input 0 = B, 1 = A
+        merge["operation"].setValue("plus")
+        merge["bbox"].setValue("B")
+        x, y = write.xpos(), write.ypos()
+        for n, dy in ((zero, -150), (grow, -100), (merge, -50)):
+            n.setXYpos(x + (110 if n is not merge else 0), y + dy)
+        write.setInput(0, merge)
+    finally:
+        group.end()
+
+
 def _direct_read(group, index=0):
     """The connected Read when it can be sent as-is: file numbers = Nuke frame numbers."""
     up = group.input(index)
@@ -1256,11 +1485,21 @@ def _direct_read(group, index=0):
 
 # --------------------------------------------------------------------------- render
 
+def _clear_unsent(group, state=""):
+    """Nothing was sent: take the 'rendering' off the node that writing its source frames put there, or it would
+    look busy for ever (and still after reopening the script). A job that is really running is left alone."""
+    if group.fullName() not in _jobs and "cg_state" in group.knobs() and group["cg_state"].value() == "rendering":
+        _set_state(group, state)
+
+
 def render(group, wait=False):
-    """Send the input to ComfyUI. wait=True blocks until done (scripts / tests)."""
+    """Send the input to ComfyUI (FalGizmos: to fal.ai). wait=True blocks until done (scripts / tests)."""
+    if _is_fal(workflows().get(group["cg_workflow"].value())):
+        return _render_fal(group, wait)
     try:
         job = _prepare(group)
     except _Abort as e:
+        _clear_unsent(group)
         if str(e):
             _set_status(group, "not sent: " + str(e))
             if nuke.GUI:
@@ -1268,8 +1507,13 @@ def render(group, wait=False):
         return None
     except client.ComfyError as e:
         _set_status(group, "ComfyUI error")
+        _clear_unsent(group, "failed")
         if nuke.GUI:
             nuke.message("{} - ComfyUI error:\n\n{}".format(group.name(), e))
+        raise
+    except Exception:                                      # e.g. the source render was cancelled in Nuke
+        _set_status(group, "not sent")
+        _clear_unsent(group, "failed")
         raise
     if wait:
         _poll(job, in_main=True)
@@ -1324,7 +1568,14 @@ def _prepare(group, mode="render"):
     mask_on = _mask_on(group, wf) and not no_plate
     if group.node("MaskToAlpha") is not None:
         group.node("MaskToAlpha")["disable"].setValue(not mask_on)
-    if read is not None and (crop_on or mask_on):          # cropping / a mask: even a plain Read is rendered first
+    cm_off = _cm_off(group)
+    if read is not None and cm_off and not read["raw"].value():
+        read_cm = read                                     # colour management off: Nuke makes the sRGB source
+    else:
+        read_cm = None
+    if read is not None and not _bbox_is_format(read):
+        read_cm = read                                     # data window != format: render it full frame
+    if read is not None and (crop_on or mask_on or read_cm is not None):   # crop / mask / CM off: rendered first
         base = typed or plate_name(_read_path(read))
         read, src_path, nuke_cs, raw = None, None, None, False
     elif read is not None:
@@ -1355,12 +1606,17 @@ def _prepare(group, mode="render"):
     src_version = int(group["cg_src_version"].value()) if "cg_src_version" in group.knobs() else 1
     src_dir = "{}/sources/{}".format(out_root, stem)
     notes = []                                            # what happened to the inputs, for the status line
+    if _cm_mismatch(group):
+        notes.append(_cm_mismatch(group))
     crop = ""
     if read is None and send != "none" and not no_plate:
-        src_path = "{}/{}_Source_v{:03d}.%04d.exr".format(src_dir, stem, src_version)
+        src_path = "{}/{}_Source_{}v{:03d}.%04d.exr".format(src_dir, stem, CM_OFF_TAG + "_" if cm_off else "",
+                                                            src_version)
         if "SourceCrop" in [n.name() for n in group.nodes()]:
             crop = _prepare_source_crop(group, src_path, first, crop_on)
-        nuke_cs, rendered = _ensure_source(group, "SourceWrite", src_path, first, last)
+        nuke_cs, rendered = _ensure_source(group, "SourceWrite", src_path, first, last, cm_off)
+        if cm_off:
+            raw = True                                     # already sRGB: ComfyUI reads it as is
         if crop:
             _save_source_crop(src_path, crop)
         notes.append("source v{:03d} {}{}".format(src_version, rendered or "reused",
@@ -1378,12 +1634,12 @@ def _prepare(group, mode="render"):
             raise _Abort("colorspace '{}' has no match in ComfyUI's OCIO config - set 'colorspace "
                          "override'".format(nuke_cs))
 
-    refs = _prepare_refs(group, wf, available, src_dir, stem, src_version, first, notes, count)
+    refs = _prepare_refs(group, wf, available, src_dir, stem, src_version, first, notes, count, cm_off)
 
     # output colorspace
     out_cs = group["cg_out_cs"].value().strip() if "cg_out_cs" in group.knobs() else ""
     out_cs = out_cs or _default_out_cs(wf)
-    out_raw = out_cs.lower() == "raw"
+    out_raw = out_cs.lower() == "raw" or cm_off
     if not out_raw:
         mapped = colorspace.to_comfy(out_cs, available)
         if not mapped:
@@ -1443,6 +1699,9 @@ def _prepare(group, mode="render"):
         tag = probe[len("cg_"):] if probe.startswith("cg_") else ""
         wr["filename"] = "{}_{}_v{:03d}".format(stem, tag, version) if tag else out_name
         wr["colorspace_in_name"] = False
+    if cm_off and not _is_text(wf) and wr:
+        wr["filename"] = "{}_{}_v{:03d}".format(stem, CM_OFF_TAG, version)   # raw pixels = sRGB-encoded
+        wr["colorspace_in_name"] = False
 
     if _is_text(wf):                                    # a text reply: no images come back
         _apply_media(prompt, wf, send, count)
@@ -1499,7 +1758,8 @@ def _prepare(group, mode="render"):
     watcher.prompt_id = prompt_id
     _after_submit_seed(group, notes)
     job = {"group": group.fullName(), "host": host, "prompt_id": prompt_id, "result": result,
-           "first": out_first, "last": out_last, "colorspace": "raw" if out_raw else out_cs,
+           "first": out_first, "last": out_last,
+           "colorspace": "sRGB (colour management off)" if cm_off else "raw" if out_raw else out_cs,
            "started": time.time(), "notes": "; ".join(notes), "crop": crop, "offset": extend_offset}
     if open_last:
         job["open_last"] = wf["write"]["node"]
@@ -1718,7 +1978,7 @@ def _ref_position(group, ref, first, count):
     return idx
 
 
-def _prepare_refs(group, wf, available, src_dir, stem, src_version, frame, notes, count=1):
+def _prepare_refs(group, wf, available, src_dir, stem, src_version, frame, notes, count=1, cm_off=False):
     """Reference inputs that are connected -> [(ref spec, path, raw, comfy colorspace, first, last, position)].
     A 'range' ref (a video) sends its own frame range, up to its 'max_frames'; the others one frame. A
     'position' ref (a keyframe still) sends the frame at its place in the clip; position = its frame index."""
@@ -1742,6 +2002,8 @@ def _prepare_refs(group, wf, available, src_dir, stem, src_version, frame, notes
             f, f_last = int(src.firstFrame()), int(src.lastFrame())
             if ref.get("max_frames"):
                 f_last = min(f_last, f + int(ref["max_frames"]) - 1)
+        if read is not None and ((cm_off and not read["raw"].value()) or not _bbox_is_format(read)):
+            read = None                                  # CM off / data window != format: Nuke renders the source
         if read is not None:
             path = _read_path(read)
             if not path:
@@ -1753,11 +2015,12 @@ def _prepare_refs(group, wf, available, src_dir, stem, src_version, frame, notes
         else:
             if not ref.get("range"):
                 f = f_last = frame
-            path = "{}/{}_Source_{}_v{:03d}.%04d.exr".format(src_dir, stem, ref["name"], src_version)
-            nuke_cs, rendered = _ensure_source(group, "SourceWrite_" + ref["name"], path, f, f_last)
+            path = "{}/{}_Source_{}_{}v{:03d}.%04d.exr".format(src_dir, stem, ref["name"],
+                                                               CM_OFF_TAG + "_" if cm_off else "", src_version)
+            nuke_cs, rendered = _ensure_source(group, "SourceWrite_" + ref["name"], path, f, f_last, cm_off)
             notes.append("{} source v{:03d} {}".format(ref["name"], src_version, rendered or "reused"))
             nuke.tprint("[ComfyGizmos] {}: {}".format(group.name(), notes[-1]))
-            raw = False
+            raw = cm_off                                 # CM off: already sRGB, ComfyUI reads it as is
         cs = ""
         if not raw:
             cs = colorspace.to_comfy(DEFAULT_COLORSPACE if colorspace.is_default(nuke_cs) else nuke_cs, available)
@@ -1890,15 +2153,21 @@ def _prepare_source_crop(group, src_path, frame, crop_on):
     return crop
 
 
-def _ensure_source(group, write_name, path, first, last):
+def _ensure_source(group, write_name, path, first, last, cm_off=False):
     """Use the source if its frames are on disk; render only the frames that are missing.
-    Returns (colorspace, '' if nothing was rendered else what was)."""
+    cm_off: written as sRGB (texture) for ComfyUI to read raw. Returns (colorspace, '' if nothing was rendered
+    else what was)."""
     write = group.node(write_name)
-    _set_colorspace(write["colorspace"], colorspace.equivalents(DEFAULT_COLORSPACE))   # else keep the default
+    if cm_off:
+        if not _set_colorspace(write["colorspace"], _srgb_names()):
+            raise _Abort("colour management off: no sRGB colorspace in Nuke's OCIO config")
+    else:
+        _set_colorspace(write["colorspace"], colorspace.equivalents(DEFAULT_COLORSPACE))   # else keep the default
     cs = colorspace.unwrap_default(write["colorspace"].value())
     missing = [f for f in range(first, last + 1) if not os.path.isfile(path % f)]
     if not missing:
         return cs, ""
+    _full_frame(group, write)
     _render_source(group, path, missing, write_name)
     if len(missing) == last - first + 1:
         return cs, "rendered"
@@ -2118,6 +2387,9 @@ def resume_jobs():
             continue
         if n["cg_state"].value() not in RESUME_STATES or n.fullName() in _jobs:
             continue
+        if _is_fal(workflows().get(n["cg_workflow"].value())):
+            _resume_fal(n)
+            continue
         job = None
         if "cg_job" in knobs and n["cg_job"].value():
             try:
@@ -2126,9 +2398,11 @@ def resume_jobs():
                 job = None
         pid = n["cg_prompt_id"].value()
         if not job or job.get("prompt_id") != pid:
-            if not pid:
+            if not pid:                                    # it never got as far as ComfyUI
+                _set_status(n, "the last render was never sent - render again")
+                _set_state(n, "failed")
                 continue
-            job = {"prompt_id": pid, "started": time.time(), "rebuild": True}
+            job = {"prompt_id": pid, "started": time.time(), "rebuild": True, "cm_off": _cm_off(n)}
         job["group"] = n.fullName()
         job["host"] = job.get("host") or n["cg_host"].value().strip() or client.DEFAULT_HOST
         _jobs[n.fullName()] = job
@@ -2155,7 +2429,7 @@ def _resume(job, wf):
                 inputs = write["inputs"]
                 job.update({"result": _seq_pattern(client.write_first_path(job["host"], inputs)),
                             "first": int(inputs.get("first_frame", 1)), "last": int(inputs.get("last_frame", 1)),
-                            "colorspace": "raw" if inputs.get("raw_data") else inputs.get("output_colorspace", ""),
+                            "colorspace": _rebuilt_cs(job, inputs),
                             "crop": "", "offset": ""})
                 if wf.get("enhancer"):
                     job["enhancer_node"] = wf["enhancer"]["output_node"]
@@ -2167,6 +2441,14 @@ def _resume(job, wf):
         job["watcher"] = client.NodeWatcher(job["host"], job["client_id"])
         job["watcher"].prompt_id = job["prompt_id"]
     _poll(job)
+
+
+def _rebuilt_cs(job, inputs):
+    """Result colorspace of a job rebuilt from ComfyUI's history: raw is sRGB when colour management was off
+    (job['cm_off'], read from the node in the main thread)."""
+    if not inputs.get("raw_data"):
+        return inputs.get("output_colorspace", "")
+    return "sRGB (colour management off)" if job.pop("cm_off", False) else "raw"
 
 
 def _poll(job, in_main=False):
@@ -2370,11 +2652,16 @@ def enhance(group, wait=False):
     try:
         job = _prepare(group, mode="enhance")
     except _Abort as e:
+        _clear_unsent(group)
         if str(e):
             _set_status(group, "not sent: " + str(e))
             if nuke.GUI:
                 nuke.message("{}:\n\n{}".format(group.name(), e))
         return None
+    except Exception:
+        _set_status(group, "not sent")
+        _clear_unsent(group, "failed")
+        raise
     if wait:
         _poll(job, in_main=True)
         return job
@@ -2522,6 +2809,11 @@ def _result_cs(group):
 
 def _set_read_colorspace(read, cs):
     """'raw' -> raw; otherwise the colorspace, trying this config's spelling (ACES 1.2 vs 1.3/2.0 names)."""
+    if cs and (cs.startswith("sRGB (colour management off)") or cs == "sRGB"):
+        read["raw"].setValue(False)
+        if not _set_colorspace(read["colorspace"], _srgb_names()):
+            nuke.tprint("[ComfyGizmos] {}: no sRGB colorspace in this config - set it by hand".format(read.name()))
+        return
     if not cs or cs.lower() == "raw":
         read["raw"].setValue(True)
         return
@@ -2709,6 +3001,8 @@ def read_output(group):
 
 
 def cancel(group):
+    if _is_fal(workflows().get(group["cg_workflow"].value())):
+        return _cancel_fal(group)
     job = _jobs.get(group.fullName())
     prompt_id = job["prompt_id"] if job else group["cg_prompt_id"].value()
     if not prompt_id:
@@ -2726,3 +3020,371 @@ def _set_status(group, text):
         group["cg_status"].setValue(text)
     except Exception:
         pass
+
+
+# --------------------------------------------------------------------------- FalGizmos (fal.ai, no ComfyUI)
+#
+# Same node, panel, naming, versions, crop, frame picking, status, Bring in output and job pick-up as the
+# ComfyUI gizmos. What differs: Nuke renders the input as an 8-bit PNG through the highlights transform
+# (Output - sRGB = roll off, sRGB texture = clip), the gizmo uploads it and calls the fal endpoint of the
+# picked model itself, and the PNG fal returns is read back through the same transform. The manifest
+# (fal_workflows/*.json) lists "models" {key: {label, endpoint, price, fixed args, scale, limits}} and knobs
+# with "models" (shown only for those) + "arg" (the endpoint field they fill).
+
+FAL_POLL_SECONDS = 2.0
+
+
+def _fal_spec(wf, name):
+    return next((s for s in wf.get("knobs", []) if s["name"] == name), None)
+
+
+def _fal_value(group, spec):
+    """A manifest knob's value as the endpoint wants it (choices as their value, numbers clamped)."""
+    knob = group["wf_" + spec["name"]]
+    kind = spec["type"]
+    if kind == "choice":
+        val = knob.value()
+        labels = spec.get("labels")
+        return spec["values"][labels.index(val)] if labels and val in labels else val
+    if kind == "bool":
+        return bool(knob.value())
+    if kind == "int":
+        val = int(knob.value())
+        return max(int(spec.get("min", val)), min(int(spec.get("max", val)), val))
+    if kind == "float":
+        return float(knob.value())
+    return _knob_value(knob)
+
+
+def _fal_when(group, wf, spec):
+    """A knob that only applies to some sub-models / settings ('when': {knob, in | not_in})."""
+    when = spec.get("when")
+    if not when:
+        return True
+    ref = _fal_spec(wf, when["knob"])
+    if ref is None or "wf_" + ref["name"] not in group.knobs():
+        return True
+    val = _fal_value(group, ref)
+    if "in" in when:
+        return val in when["in"]
+    return val not in when.get("not_in", [])
+
+
+def _fal_model(group, wf):
+    key = _fal_value(group, _fal_spec(wf, "model"))
+    return key, wf["models"][key]
+
+
+def _update_fal_knobs(group, wf):
+    """Show only the picked model's settings (and only the ones its sub-model uses); cost line; scale greyed
+    for a fixed-scale model."""
+    try:
+        key, model = _fal_model(group, wf)
+    except (KeyError, ValueError, NameError, TypeError):
+        return
+    for spec in wf.get("knobs", []):
+        name = "wf_" + spec["name"]
+        if "models" in spec and name in group.knobs():
+            group[name].setVisible(key in spec["models"] and _fal_when(group, wf, spec))
+    if "wf_scale" in group.knobs():
+        group["wf_scale"].setEnabled(bool(model.get("scale")))
+    if "cg_fal_cost" in group.knobs():
+        group["cg_fal_cost"].setValue(model.get("price", ""))
+    if "wf_highlights" in group.knobs():
+        group["wf_highlights"].setEnabled(not _cm_off(group))
+
+
+def _fal_arguments(group, wf, key, model, notes):
+    """The endpoint's input (without image_url): fixed values, the scale, then the picked model's knobs."""
+    args = dict(model.get("fixed", {}))
+    sc = model.get("scale")
+    if sc and "wf_scale" in group.knobs():
+        want = float(group["wf_scale"].value())
+        got = max(float(sc["min"]), min(float(sc["max"]), want))
+        if got != want:
+            notes.append("scale {:g} -> {:g} ({}'s range is {:g}-{:g})".format(want, got, model["label"],
+                                                                         sc["min"], sc["max"]))
+        args[sc["arg"]] = got
+    elif not sc:
+        notes.append("{}: fixed scale".format(model["label"]))
+    for spec in wf.get("knobs", []):
+        if key not in spec.get("models", []) or not spec.get("arg") or not _fal_when(group, wf, spec):
+            continue
+        val = _fal_value(group, spec)
+        if "omit" in spec and val == spec["omit"]:
+            continue
+        if "auto_below" in spec and isinstance(val, (int, float)) and val < spec["auto_below"]:
+            continue                                     # -1 = let the model decide: not sent
+        args[spec["arg"]] = val
+    return args
+
+
+def _fal_check_limits(model, path, w, h):
+    lim = model.get("limits", {})
+    name = model["label"]
+    if lim.get("min_side") and min(w, h) < lim["min_side"]:
+        raise _Abort("{} needs at least {} px a side; this frame is {}x{}".format(name, lim["min_side"], w, h))
+    if lim.get("max_mp") and w * h / 1e6 > lim["max_mp"]:
+        raise _Abort("{} takes at most {:g} megapixels; this frame is {}x{} ({:.1f} MP). Crop it, or pick another "
+                     "model.".format(name, lim["max_mp"], w, h, w * h / 1e6))
+    size = os.path.getsize(path)
+    if lim.get("max_mb") and size > lim["max_mb"] * 1024 * 1024:
+        raise _Abort("{} takes files up to {} MB; the PNG is {:.0f} MB. Crop it, or pick another "
+                     "model.".format(name, lim["max_mb"], size / 1048576.0))
+
+
+def _render_fal(group, wait=False):
+    try:
+        job = _prepare_fal(group)
+    except _Abort as e:
+        _clear_unsent(group)
+        if str(e):
+            _set_status(group, "not sent: " + str(e))
+            if nuke.GUI:
+                nuke.message("{}:\n\n{}".format(group.name(), e))
+        return None
+    except fal.FalError as e:
+        _set_status(group, "fal error: {}".format(e))
+        _set_state(group, "failed")
+        if nuke.GUI:
+            nuke.message("{} - fal error:\n\n{}".format(group.name(), e))
+        return None
+    if wait:
+        _poll_fal(job, in_main=True)
+        return job
+    threading.Thread(target=_poll_fal, args=(job,), daemon=True).start()
+    return job
+
+
+def _prepare_fal(group):
+    wf = workflows()[group["cg_workflow"].value()]
+    if group.fullName() in _jobs:
+        raise _Abort("a render is already running - Cancel it first")
+    if group.input(0) is None:
+        raise _Abort("nothing connected to the input")
+    fal.key()                                             # no key: say how to set it before anything is rendered
+    frame = int(group["cg_frame"].value())
+
+    # naming: <Name>_<gizmo>; a plain Read with no Name uses the plate's file name
+    typed = _clean_name(_knob_value(group["cg_name"]))
+    read = _direct_read(group)
+    base = typed or (plate_name(_read_path(read)) if read is not None else "")
+    if not base:
+        raise _Abort("fill in 'Name' at the top - it is needed when the input is not a plain Read")
+    stem = "{}_{}".format(base, wf["suffix"])
+    out_root = _output_root(group)
+    if not out_root:
+        raise _Abort("no output root: set the project directory, save the script, or type a path in "
+                     "'output root'")
+    version = int(group["cg_version"].value())
+    src_version = int(group["cg_src_version"].value())
+    key, model = _fal_model(group, wf)
+    notes = [_cm_mismatch(group)] if _cm_mismatch(group) else []
+
+    # highlights: the transform the PNG is written with - and read back through
+    write = group.node("SourceWrite")
+    write["raw"].setValue(False)
+    cm_off = _cm_off(group)
+    roll = not cm_off and ("wf_highlights" not in group.knobs() or
+                           _fal_value(group, _fal_spec(wf, "highlights")) == "roll off")
+    if cm_off and read is not None and read["raw"].value():
+        write["raw"].setValue(True)                       # colour management off + raw Read: pixels untouched
+        send_cs, tag = "raw", "raw"
+        notes.append("colour management off: sent raw")
+    elif roll and _set_colorspace(write["colorspace"], ["Output - sRGB"]):
+        send_cs, tag = "Output - sRGB", "outsrgb"
+    else:
+        if roll:
+            notes.append("no ACES 1.x 'Output - sRGB' in Nuke's config: highlights clipped")
+        elif cm_off:
+            notes.append("colour management off: plain sRGB")
+        if not _set_colorspace(write["colorspace"], _srgb_names()):
+            raise _Abort("no sRGB colorspace in Nuke's OCIO config")
+        send_cs, tag = "sRGB", "srgb"
+
+    # source: sources/<stem>/<stem>_Source_<tag>_v###.####.png, rendered only if it isn't on disk yet
+    src_path = "{}/sources/{}/{}_Source_{}_v{:03d}.%04d.png".format(out_root, stem, stem, tag, src_version)
+    crop = ""
+    if group.node("SourceCrop") is not None:
+        crop = _prepare_source_crop(group, src_path, frame, _crop_on(group))
+    if os.path.isfile(src_path % frame):
+        notes.append("source v{:03d} reused".format(src_version))
+    else:
+        os.makedirs(os.path.dirname(src_path), exist_ok=True)
+        _full_frame(group, write)
+        _render_source(group, src_path, [frame], "SourceWrite")
+        notes.append("source v{:03d} rendered".format(src_version))
+        if crop:
+            _save_source_crop(src_path, crop)
+    if crop:
+        notes.append("crop {}".format(_crop_text(crop)))
+    src_file = src_path % frame
+    w, h = fal.png_size(src_file)
+    _fal_check_limits(model, src_file, w, h)
+    args = _fal_arguments(group, wf, key, model, notes)
+
+    # output: outputs/<stem>/<stem>_<tag>_v###.####.png + a .json record of the request
+    out_dir = "{}/outputs/{}".format(out_root, stem)
+    result = "{}/{}_{}_v{:03d}.%04d.png".format(out_dir, stem, tag, version)
+    first_file = result % frame
+    if os.name == "nt" and len(os.path.abspath(first_file)) > MAX_PATH:
+        raise _Abort("the output path is {} characters, over Windows' {} - use a shorter Name or a shorter "
+                     "project folder: {}".format(len(os.path.abspath(first_file)), MAX_PATH, first_file))
+    if os.path.isfile(first_file) and nuke.GUI and not nuke.ask(
+            "The OUTPUT of this version already exists:\n{}\n\nOverwrite it?\n\n"
+            "(No = nothing is sent. To keep it and render a new one, press 'Version up output' first.)".format(
+                first_file)):
+        raise _Abort("")
+
+    _set_state(group, "rendering")
+    _set_status(group, "uploading {} ({}x{})...".format(os.path.basename(src_file), w, h))
+    args["image_url"] = fal.upload(src_file)
+    handles = fal.submit(model["endpoint"], args)          # the paid step
+    record = "{}/{}_{}_v{:03d}.json".format(out_dir, stem, tag, version)
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        with open(record, "w", encoding="utf-8") as f:
+            json.dump({"model": model["label"], "endpoint": model["endpoint"], "arguments": args,
+                       "price": model.get("price", ""), "request_id": handles["request_id"],
+                       "source": src_file, "source_size": [w, h], "frame": frame, "highlights": send_cs,
+                       "crop": crop, "time": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+    except OSError as e:
+        nuke.tprint("[FalGizmos] {}: request record not saved: {}".format(group.name(), e))
+    timeout = 60 * int(group["wf_timeout"].value()) if "wf_timeout" in group.knobs() else 900
+    job = {"group": group.fullName(), "kind": "fal", "endpoint": model["endpoint"], "model": model["label"],
+           "handles": handles, "record": record, "result": result, "first": frame, "last": frame,
+           "colorspace": send_cs, "started": time.time(), "timeout": timeout, "deadline": time.time() + timeout,
+           "notes": "; ".join(notes), "crop": crop, "offset": ""}
+    _jobs[group.fullName()] = job
+    _save_job(group, job)
+    group["cg_prompt_id"].setValue(handles["request_id"])
+    _set_state(group, "queued")
+    _set_status(group, "sent to fal ({}) - frame {}{}".format(model["label"], frame,
+                                                             " - " + job["notes"] if job["notes"] else ""))
+    return job
+
+
+def _poll_fal(job, in_main=False):
+    def ui(fn, *args):
+        if in_main or not nuke.GUI:
+            fn(*args)
+        else:
+            nuke.executeInMainThread(fn, args)
+
+    no_contact_since = None
+    try:
+        while True:
+            if job.get("cancelled"):
+                ui(_finish, job, "cancelled")
+                return
+            if time.time() > job.get("deadline", job["started"] + job.get("timeout", 900)):
+                try:
+                    fal.cancel(job["handles"].get("cancel_url"))
+                except fal.FalError:
+                    pass
+                ui(_finish, job, "no result after {} min - the request was cancelled (raise 'timeout' under "
+                                 "advanced)".format(job.get("timeout", 900) // 60))
+                return
+            try:
+                state, text = fal.status(job["handles"]["status_url"])
+            except fal.FalJobError as e:
+                ui(_finish, job, "{} failed: {}".format(job.get("model", "fal"), e))
+                return
+            except fal.FalError as e:
+                if e.code and 400 <= e.code < 500 and e.code not in (408, 429):
+                    ui(_finish, job, str(e))                  # bad key, gone request...: waiting won't help
+                    return
+                no_contact_since = no_contact_since or time.time()
+                waited = int(time.time() - no_contact_since)
+                if waited >= NO_CONTACT_SECONDS:
+                    ui(_state_by_name, job, "no contact")
+                    ui(_status_by_name, job, "no contact with fal for {} min, stopped watching. Reopen the script "
+                                             "or render again.".format(waited // 60))
+                    return
+                if waited >= 10:
+                    ui(_state_by_name, job, "no contact")
+                    ui(_status_by_name, job, "no reply from fal for {}s, still trying...".format(waited))
+                time.sleep(FAL_POLL_SECONDS)
+                continue
+            no_contact_since = None
+            elapsed = int(time.time() - job["started"])
+            if state == "IN_QUEUE":
+                ui(_state_by_name, job, "queued")
+                ui(_status_by_name, job, "queued at fal ({}) {}s".format(text, elapsed))
+            elif state == "IN_PROGRESS":
+                ui(_state_by_name, job, "rendering")
+                ui(_status_by_name, job, "{} on fal{} {}s".format(job.get("model", "rendering"),
+                                                                ": " + text if text else "", elapsed))
+            elif state == "COMPLETED":
+                ui(_status_by_name, job, "downloading the result...")
+                _fal_fetch(job)
+                ui(_finish, job, None, None)
+                return
+            time.sleep(FAL_POLL_SECONDS)
+    except Exception as e:                                 # fal errors, a full disk...: never leave it 'rendering'
+        ui(_finish, job, str(e))
+    finally:
+        _jobs.pop(job["group"], None)
+
+
+def _fal_fetch(job):
+    """Download the result image to the output path (a JPEG answer is kept as .jpg) and note it in the record."""
+    res = fal.result(job["handles"]["response_url"])
+    urls = fal.image_urls(res)
+    if not urls:
+        raise fal.FalError("the result has no image (keys: {})".format(", ".join(res) if isinstance(res, dict)
+                                                                          else type(res).__name__))
+    path = job["result"] % job["first"]
+    fal.download(urls[0], path)
+    with open(path, "rb") as f:
+        head = f.read(12)
+    if head[:3] == b"\xff\xd8\xff":                       # asked for PNG, got JPEG: keep the right extension
+        jpg = path[:-4] + ".jpg"
+        os.replace(path, jpg)
+        job["result"] = job["result"][:-4] + ".jpg"
+    elif head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise fal.FalError("fal returned an image Nuke may not read (not PNG or JPEG): {}".format(path))
+    try:
+        with open(job["record"], encoding="utf-8") as f:
+            rec = json.load(f)
+        rec.update({"result": job["result"] % job["first"], "result_url": urls[0],
+                    "seconds": int(time.time() - job["started"])})
+        with open(job["record"], "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=2)
+    except (OSError, ValueError, KeyError):
+        pass
+
+
+def _resume_fal(node):
+    """onScriptLoad: watch a fal request again (finished ones are downloaded and brought in as usual)."""
+    try:
+        job = json.loads(_knob_value(node["cg_job"])) if "cg_job" in node.knobs() else None
+    except ValueError:
+        job = None
+    if not job or not (job.get("handles") or {}).get("status_url"):
+        _set_status(node, "can't pick the fal request back up - render again")
+        _set_state(node, "failed")
+        return
+    job["group"] = node.fullName()
+    job["deadline"] = time.time() + job.get("timeout", 900)
+    _jobs[node.fullName()] = job
+    _set_status(node, "picking the fal request back up after Nuke was closed...")
+    threading.Thread(target=_poll_fal, args=(job,), daemon=True).start()
+
+
+def _cancel_fal(group):
+    job = _jobs.get(group.fullName())
+    if job is None and "cg_job" in group.knobs() and group["cg_job"].value():
+        try:
+            job = json.loads(_knob_value(group["cg_job"]))
+        except ValueError:
+            job = None
+    if not job:
+        return
+    job["cancelled"] = True
+    try:
+        fal.cancel((job.get("handles") or {}).get("cancel_url"))
+        _set_status(group, "cancelled")
+    except fal.FalError as e:
+        _set_status(group, "cancel sent, fal answered: {}".format(e))
+    _set_state(group, "cancelled")

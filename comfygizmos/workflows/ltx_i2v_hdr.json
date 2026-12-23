@@ -23,7 +23,8 @@
     "kind": "image",
     "colorspace": "ACES - ACES2065-1",
     "convert": true,
-    "tooltip": "LTX makes a new clip at its own size, not the plate's."
+    "tooltip": "LTX makes a new clip at its own size, not the plate's.",
+    "no_colour_management": true
   },
   "size": {
     "long_edge_knob": "long_edge",

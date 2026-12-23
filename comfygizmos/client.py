@@ -69,7 +69,7 @@ def server_is_windows(host):
     """Whether ComfyUI runs on Windows: it lists models in sub-folders with backslashes there."""
     if host not in _windows:
         try:
-            _windows[host] = _request(host, "/system_stats")["system"].get("os") == "nt"
+            _windows[host] = _request(host, "/system_stats")["system"].get("os") in ("nt", "win32")   # old, new ComfyUI
         except (ComfyError, KeyError, TypeError):
             return None
     return _windows[host]

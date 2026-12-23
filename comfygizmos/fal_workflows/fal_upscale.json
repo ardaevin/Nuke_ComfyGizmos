@@ -1,0 +1,605 @@
+{
+  "id": "fal_upscale",
+  "backend": "fal",
+  "label": "Fal Upscale",
+  "suffix": "FalUpscale",
+  "description": "Upscales one frame on fal.ai with the model you pick (Topaz, Bria, Crystal, Recraft). Runs straight from Nuke - no ComfyUI. Paid per render on the fal account whose key is in FAL_KEY.",
+  "usage": [
+    "Upscales one frame on fal.ai, straight from Nuke (no ComfyUI needed). Pick the model in 'model'; its own settings appear under 'model settings'.",
+    "Pick the frame with 'frame' (Set to current frame) - only that frame is sent, as an 8-bit sRGB PNG.",
+    "Faithful: Topaz Precision, Bria Upscale Exact. Rebuilds detail: Topaz Generative. Faces: Crystal. Graphics / AI images: Recraft Crisp (fixed scale).",
+    "Every Render on fal is a paid call on the fal account whose key is in the FAL_KEY environment variable of Nuke (set it with setx, then restart Nuke). 'cost' shows the picked model's price.",
+    "Output: outputs/<Name>_FalUpscale/<Name>_FalUpscale_<cs>_v###.####.png, read back in through the same sRGB transform it was sent with. A .json next to it records the model and every setting.",
+    "highlights: roll off (ACES 1.x 'Output - sRGB') keeps highlight detail and puts it back above 1 on return; clip sends sRGB texture and values above 1 are lost. Roll off needs an ACES 1.x config in Nuke - otherwise clip is used."
+  ],
+  "frames": "single",
+  "input_name": "plate",
+  "crop": {
+    "default": false
+  },
+  "output": {
+    "kind": "image",
+    "tooltip": "A display-referred upscale at the model's size, not the plate's."
+  },
+  "models": {
+    "topaz_precision": {
+      "label": "Topaz Precision",
+      "endpoint": "topaz/upscale/image/precision",
+      "price": "$0.01 per unit (fal doesn't say what a unit is)",
+      "fixed": {
+        "output_format": "png"
+      },
+      "scale": {
+        "arg": "upscale_factor",
+        "min": 1,
+        "max": 4
+      },
+      "limits": {}
+    },
+    "topaz_generative": {
+      "label": "Topaz Generative",
+      "endpoint": "topaz/upscale/image/generative",
+      "price": "$0.01 per unit (fal doesn't say what a unit is)",
+      "fixed": {
+        "output_format": "png"
+      },
+      "scale": {
+        "arg": "upscale_factor",
+        "min": 1,
+        "max": 4
+      },
+      "limits": {
+        "max_mb": 500
+      }
+    },
+    "bria_exact": {
+      "label": "Bria Upscale Exact",
+      "endpoint": "bria/upscale/image/exact",
+      "price": "$0.08 per image",
+      "fixed": {
+        "output_format": "png",
+        "preserve_alpha": false
+      },
+      "scale": {
+        "arg": "upscale_factor",
+        "min": 1,
+        "max": 8
+      },
+      "limits": {
+        "min_side": 256,
+        "max_mp": 16.8
+      }
+    },
+    "crystal": {
+      "label": "Crystal (faces)",
+      "endpoint": "clarityai/crystal-upscaler",
+      "price": "$0.016 per output megapixel",
+      "fixed": {
+        "output_format": "png"
+      },
+      "scale": {
+        "arg": "scale_factor",
+        "min": 1,
+        "max": 8
+      },
+      "limits": {
+        "max_mb": 100
+      }
+    },
+    "recraft_crisp": {
+      "label": "Recraft Crisp",
+      "endpoint": "fal-ai/recraft/upscale/crisp",
+      "price": "$0.004 per image",
+      "fixed": {},
+      "scale": null,
+      "limits": {}
+    }
+  },
+  "knobs": [
+    {
+      "name": "model",
+      "label": "model",
+      "type": "choice",
+      "values": [
+        "topaz_precision",
+        "topaz_generative",
+        "bria_exact",
+        "crystal",
+        "recraft_crisp"
+      ],
+      "labels": [
+        "Topaz Precision",
+        "Topaz Generative",
+        "Bria Upscale Exact",
+        "Crystal (faces)",
+        "Recraft Crisp"
+      ],
+      "default": "topaz_precision",
+      "tooltip": "The fal model that does the upscale. Its own settings show under 'model settings'."
+    },
+    {
+      "name": "scale",
+      "label": "scale",
+      "type": "float",
+      "default": 2.0,
+      "min": 1.0,
+      "max": 8.0,
+      "tooltip": "How many times bigger each side gets. Clamped to what the picked model allows (Topaz 1-4, Bria and Crystal 1-8). Recraft Crisp has a fixed scale and ignores this."
+    },
+    {
+      "name": "highlights",
+      "label": "highlights",
+      "type": "choice",
+      "values": [
+        "roll off",
+        "clip"
+      ],
+      "default": "roll off",
+      "tooltip": "roll off (default): sent through ACES 1.x 'Output - sRGB' and read back through its inverse - highlight detail survives and comes back above 1. clip: plain sRGB texture both ways, values above 1 are lost. Without an ACES 1.x config in Nuke, clip is used."
+    },
+    {
+      "name": "model_settings",
+      "label": "model settings",
+      "type": "divider"
+    },
+    {
+      "name": "tp_model",
+      "label": "Topaz model",
+      "type": "choice",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "model",
+      "values": [
+        "Standard V2",
+        "High Fidelity V3",
+        "High Fidelity V2",
+        "Low Resolution V2",
+        "CGI",
+        "Text Refine",
+        "Faces"
+      ],
+      "default": "Standard V2",
+      "tooltip": "Standard V2 fits most photos; High Fidelity V3/V2 keep detail in professional shots; Low Resolution V2 recovers compressed sources; CGI for renders and art; Text Refine keeps text crisp; Faces restores faces."
+    },
+    {
+      "name": "tp_subject",
+      "label": "subject detection",
+      "type": "choice",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "subject_detection",
+      "values": [
+        "All",
+        "Foreground",
+        "Background"
+      ],
+      "default": "All"
+    },
+    {
+      "name": "tp_sharpen",
+      "label": "sharpen",
+      "type": "float",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "sharpen",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0,
+      "tooltip": "0-1. -1 = let the model decide."
+    },
+    {
+      "name": "tp_denoise",
+      "label": "denoise",
+      "type": "float",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "denoise",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0,
+      "tooltip": "0-1. -1 = let the model decide."
+    },
+    {
+      "name": "tp_fix_compression",
+      "label": "fix compression",
+      "type": "float",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "fix_compression",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0,
+      "when": {
+        "knob": "tp_model",
+        "not_in": [
+          "CGI"
+        ]
+      },
+      "tooltip": "Compression artefact removal, 0-1. -1 = let the model decide. Not used by the CGI model."
+    },
+    {
+      "name": "tp_strength",
+      "label": "strength",
+      "type": "float",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "strength",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0.01,
+      "when": {
+        "knob": "tp_model",
+        "in": [
+          "Text Refine"
+        ]
+      },
+      "tooltip": "Text Refine only, 0.01-1. -1 = let the model decide."
+    },
+    {
+      "name": "tp_face",
+      "label": "face enhancement",
+      "type": "bool",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "face_enhancement",
+      "default": false,
+      "tooltip": "Off by default here (Topaz's own default is on): on a plate it can change faces."
+    },
+    {
+      "name": "tp_face_strength",
+      "label": "face strength",
+      "type": "float",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "face_enhancement_strength",
+      "default": 0.8,
+      "when": {
+        "knob": "tp_face",
+        "in": [
+          true
+        ]
+      }
+    },
+    {
+      "name": "tp_face_creativity",
+      "label": "face creativity",
+      "type": "float",
+      "models": [
+        "topaz_precision"
+      ],
+      "arg": "face_enhancement_creativity",
+      "default": 0.0,
+      "when": {
+        "knob": "tp_face",
+        "in": [
+          true
+        ]
+      }
+    },
+    {
+      "name": "tg_model",
+      "label": "Topaz model",
+      "type": "choice",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "model",
+      "values": [
+        "Wonder 4",
+        "Wonder 3.5",
+        "Wonder 3",
+        "Wonder 2",
+        "Wonder",
+        "Recover 3",
+        "Standard MAX",
+        "Redefine",
+        "Recovery V2",
+        "Recovery"
+      ],
+      "default": "Wonder 3",
+      "tooltip": "Wonder 4: automatic, no controls. Wonder 3.5: finer detail, fewer repeating patterns. Wonder 3: Topaz's generative realism model. Recover 3: rebuilds natural detail. Standard MAX: precision-leaning. Redefine: prompt-guided creative detail. Recovery / V2: extreme low resolution."
+    },
+    {
+      "name": "tg_enhancement",
+      "label": "enhancement",
+      "type": "choice",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "enhancement_strength",
+      "values": [
+        "auto",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "auto",
+      "omit": "auto",
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Wonder 3",
+          "Wonder 3.5"
+        ]
+      }
+    },
+    {
+      "name": "tg_subject",
+      "label": "subject detection",
+      "type": "choice",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "subject_detection",
+      "values": [
+        "All",
+        "Foreground",
+        "Background"
+      ],
+      "default": "All",
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Wonder 3",
+          "Recovery",
+          "Recovery V2"
+        ]
+      }
+    },
+    {
+      "name": "tg_prompt",
+      "label": "prompt",
+      "type": "multiline",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "prompt",
+      "default": "",
+      "omit": "",
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Redefine"
+        ]
+      },
+      "tooltip": "Guides the new detail (max 1024 characters). Empty = none."
+    },
+    {
+      "name": "tg_autoprompt",
+      "label": "autoprompt",
+      "type": "bool",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "autoprompt",
+      "default": false,
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Redefine"
+        ]
+      }
+    },
+    {
+      "name": "tg_creativity",
+      "label": "creativity",
+      "type": "int",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "creativity",
+      "default": 3,
+      "min": 1,
+      "max": 6,
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Redefine"
+        ]
+      },
+      "tooltip": "1-6: higher invents more detail."
+    },
+    {
+      "name": "tg_texture",
+      "label": "texture",
+      "type": "int",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "texture",
+      "default": 3,
+      "min": 1,
+      "max": 5,
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Redefine"
+        ]
+      },
+      "tooltip": "1-5."
+    },
+    {
+      "name": "tg_sharpen",
+      "label": "sharpen",
+      "type": "float",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "sharpen",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0,
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Redefine"
+        ]
+      },
+      "tooltip": "0-1. -1 = let the model decide."
+    },
+    {
+      "name": "tg_denoise",
+      "label": "denoise",
+      "type": "float",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "denoise",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0,
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Redefine"
+        ]
+      },
+      "tooltip": "0-1. -1 = let the model decide."
+    },
+    {
+      "name": "tg_detail",
+      "label": "detail",
+      "type": "float",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "detail",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "auto_below": 0,
+      "when": {
+        "knob": "tg_model",
+        "in": [
+          "Recovery V2"
+        ]
+      },
+      "tooltip": "Detail recovery, 0-1. -1 = let the model decide."
+    },
+    {
+      "name": "tg_face",
+      "label": "face enhancement",
+      "type": "bool",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "face_enhancement",
+      "default": false,
+      "when": {
+        "knob": "tg_model",
+        "not_in": [
+          "Wonder 4"
+        ]
+      },
+      "tooltip": "Off by default here (Topaz's own default is on). Wonder 4 handles faces itself."
+    },
+    {
+      "name": "tg_face_strength",
+      "label": "face strength",
+      "type": "float",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "face_enhancement_strength",
+      "default": 0.8,
+      "when": {
+        "knob": "tg_face",
+        "in": [
+          true
+        ]
+      }
+    },
+    {
+      "name": "tg_face_creativity",
+      "label": "face creativity",
+      "type": "float",
+      "models": [
+        "topaz_generative"
+      ],
+      "arg": "face_enhancement_creativity",
+      "default": 0.0,
+      "when": {
+        "knob": "tg_face",
+        "in": [
+          true
+        ]
+      }
+    },
+    {
+      "name": "br_sharpness",
+      "label": "input sharpness",
+      "type": "float",
+      "models": [
+        "bria_exact"
+      ],
+      "arg": "input_sharpness",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 1.0,
+      "tooltip": "How sharp the plate really is: 1 = sharp, 0.5 = it was already enlarged 2x. Lower = the model draws more detail itself."
+    },
+    {
+      "name": "br_seed",
+      "label": "seed",
+      "type": "int",
+      "models": [
+        "bria_exact"
+      ],
+      "arg": "seed",
+      "default": 0,
+      "min": 0,
+      "max": 2147483647,
+      "tooltip": "Seeds differ in fine detail only."
+    },
+    {
+      "name": "cr_creativity",
+      "label": "creativity",
+      "type": "float",
+      "models": [
+        "crystal"
+      ],
+      "arg": "creativity",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 10.0,
+      "tooltip": "0-10: 0 = faithful, higher invents more detail."
+    },
+    {
+      "name": "rc_note",
+      "label": "",
+      "type": "divider",
+      "models": [
+        "recraft_crisp"
+      ],
+      "text": "Recraft Crisp has no settings (fixed scale)."
+    },
+    {
+      "name": "advanced",
+      "label": "advanced",
+      "type": "group"
+    },
+    {
+      "name": "timeout",
+      "label": "timeout (min)",
+      "type": "int",
+      "default": 15,
+      "min": 1,
+      "max": 120,
+      "tooltip": "Stop waiting (and cancel the request) after this many minutes."
+    }
+  ]
+}

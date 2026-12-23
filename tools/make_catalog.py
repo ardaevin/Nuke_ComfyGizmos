@@ -210,7 +210,6 @@ FAMILIES = [
     ("Google (Vertex AI, no local models)", ["nano_banana2", "nano_banana_pro", "nano_banana3", "veo31_i2v", "veo31_r2v", "gemini31_pro"]),
     ("Depth and normals", ["vda_depth", "dsine_normals", "normalcrafter"]),
     ("Depth Pro 2 (non-commercial)", ["depth_pro2"]),
-    ("fal.ai (paid API, no local models)", ["kling4_i2v"]),
     ("Kandinsky upscalers", ["kandinsky_sr", "kandinsky_vsr"]),
 ]
 

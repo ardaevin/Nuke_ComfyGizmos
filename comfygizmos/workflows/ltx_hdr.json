@@ -26,7 +26,8 @@
   "output": {
     "kind": "image",
     "colorspace": "ACES - ACES2065-1",
-    "convert": true
+    "convert": true,
+    "no_colour_management": true
   },
   "knobs": [
     {
