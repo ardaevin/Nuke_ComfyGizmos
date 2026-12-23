@@ -11,7 +11,8 @@ The node talks to ComfyUI's HTTP API directly. The Nuke side is pure Python
 
 ## Gizmos
 
-All of them are under **Nodes > ComfyUI**.
+They are under **Nodes > ComfyUI**, except Fal Upscale, which is under
+**Nodes > FalGizmos** and runs without ComfyUI.
 
 **Edit a frame**
 
@@ -50,11 +51,18 @@ Nano Banana 2, Pro and 3, MiniMax H3 Image and Ideogram 4.6 Edit also do text to
 | **MiniMax H3 VFX Edit** | The same take back with only the prompted change: add, remove or replace (VFX Edit LoRAs) | range, up to 362 | ACES2065-1 |
 | **Veo 3.1 Image to Video** | A new clip from a start frame, and optionally an end frame (Google Vertex AI; paid per render) | from one frame | ACES2065-1, Veo's own size |
 | **Veo 3.1 Reference to Video** | A new clip that keeps the look of up to 3 reference pictures (Vertex AI; paid per render) | from one frame | ACES2065-1, Veo's own size |
-| **Kling 4 Image to Video** | A new clip, 3-30 s at 720p / 1080p / 4K, from a start frame, and optionally a mid and an end frame (Kling 4.0 on fal.ai; paid per render) | from one frame | ACES2065-1, Kling's own size |
 | **LTX 2.5 I2V HDR** | A new HDR clip from one HDR frame (LTX-2.5 Native HDR, two stages) | from one frame | ACES2065-1 |
 | **LTX Refine** | Re-renders a frame range at a bigger output size, with new detail (LTX-2.5 Tiled Fusion + Refine Details IC-LoRA) | range, up to 241 | ACES2065-1, the size you pick |
 | **LTX Layout to Render** | Turns a clay or playblast layout clip into a finished shot, following its camera and movement, with the look from an art-directed first frame and optional mid and last frames (LTX-2.5 Layout to Render IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the layout's size |
 | **LTX Outpaint** | Extends a clip beyond its frame to a box you drag in the viewer, or to a 16:9 / 9:16 / 1:1 preset (LTX-2.5 In/Outpainting IC-LoRA, two stages) | range, up to 241 | ACES2065-1, the bigger canvas in plate pixels (Bring in output: just the Read) |
+
+**Upscale**
+
+| Node | Does | Frames | Output |
+|---|---|---|---|
+| **Kandinsky Image SR** | Upscales one frame x2 or x4, or cleans it up at the same size, inventing as much detail as **creativity** allows (Kandinsky ImageSR 2.0, one diffusion step per tile) | single | ACES2065-1, upscaled |
+| **Kandinsky Video SR** | Upscales a frame range x2 or x4, consistent over time (Kandinsky 6.0 Video SR 2.0) | range, up to 361 | ACES2065-1, upscaled |
+| **Fal Upscale** | Upscales one frame on fal.ai with the model you pick: Topaz Precision, Topaz Generative, Bria Upscale Exact, Crystal or Recraft Crisp (paid per render, no ComfyUI needed) | single | 8-bit PNG, upscaled |
 
 **Mattes, HDR and data passes**
 
@@ -66,6 +74,7 @@ Nano Banana 2, Pro and 3, MiniMax H3 Image and Ideogram 4.6 Edit also do text to
 | **DSINE Normals** | Camera-space surface normals | single | raw EXR, decoded to -1..1 in the node |
 | **NormalCrafter** | Camera-space surface normals for a frame range, softer than DSINE but with less flicker | range, up to 300 | raw EXR, decoded to -1..1 in the node |
 | **VDA Depth** | Temporally consistent relative depth (Video Depth Anything Large) | range, up to 300 | raw 32-bit EXR |
+| **Depth Pro 2** | Temporally consistent metric depth in metres, with the focal length estimated or given (Apple Depth Pro 2). Non-commercial licence | range, up to 300 | raw 32-bit EXR |
 
 **Text**
 
@@ -83,8 +92,10 @@ written permission above $1M annual revenue or for hosted services;
 NormalCrafter is Apache-2.0 but runs on Stable Video Diffusion XT (Stability
 AI Community License, free under $1M); VDA Large is non-commercial; LTX-2.x is free under $10M annual
 revenue; Ideogram 4.6 (checked 2026-12) is non-commercial, research and
-personal use only; the Google nodes follow Google's API terms, and Kling 4
-fal's and Kling's terms. Check the current terms before paid work.
+personal use only; the Kandinsky upscalers are MIT (Image SR uses the
+FLUX.1-schnell VAE, Apache-2.0); Depth Pro 2's weights are for non-commercial
+research only (Apple Machine Learning Research Model license); the Google nodes follow Google's API terms, and Fal
+Upscale fal's terms and those of the model you pick. Check the current terms before paid work.
 
 ## Requirements
 
@@ -101,6 +112,10 @@ itself, so an older ComfyUI reports them as missing custom nodes, for example
 MiniMax H3 Image v0.45.0 (built and used on v0.46.1), the Flux 3 Klein gizmos v0.41.0,
 the Qwen gizmos v0.37.0 and the other MiniMax H3 gizmos v0.34.0. To fix the error,
 update ComfyUI and restart it; installing a custom node won't help.
+
+Kandinsky Image SR's node pack needs newer Python packages than ComfyUI
+ships: diffusers 0.41+, transformers 5.20+ and huggingface_hub 1.32+. The
+installer upgrades them in ComfyUI's Python, which affects every other node pack too.
 
 **Graphics card.** The installer offers two model sizes:
 
@@ -128,6 +143,8 @@ Download size per family, everything ticked:
 | Ideogram 4.6 | 20 GB (the 9 GB Qwen3-VL 8B encoder and the Flux 2 VAE shared with others) | 17 GB |
 | Google (Vertex AI), fal.ai | none | none |
 | Depth and normals | downloaded by their packs | downloaded by their packs |
+| Kandinsky upscalers | 17 GB for Video SR; Image SR downloads its 8 GB itself on first use | the same |
+| Depth Pro 2 | 3.6 GB | 3.6 GB |
 
 Per gizmo (the installer works this out for you; the files are the Full ones):
 
@@ -160,7 +177,10 @@ Per gizmo (the installer works this out for you; the files are the Full ones):
 | Nano Banana 2, Nano Banana Pro, Veo 3.1 (both), Gemini 3.1 Pro | [comfyui-google-genmedia-custom-nodes](https://github.com/GoogleCloudPlatform/comfyui-google-genmedia-custom-nodes), `ltx_plate_tools` | none local: they call Vertex AI. You need a Google Cloud project with Vertex AI enabled, signed in with `gcloud auth application-default login` |
 | Nano Banana 3 | `ltx_plate_tools` (its own Vertex AI node), plus comfyui-google-genmedia-custom-nodes for the `google-auth` Python package | none local; the same Google Cloud sign-in as above |
 | Ideogram 4.6 Edit | none beyond ComfyUI-OCIO and `ltx_plate_tools` (the Ideogram nodes are part of ComfyUI) | `diffusion_models/ideogram_4.6_int8_convrot.safetensors`, `loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors` (Magic Prompt) from [ideogram-ai/Ideogram-4.6-dev-Comfy](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy), plus `text_encoders/qwen3vl_8b_int8_convrot.safetensors` and `vae/flux2-vae.safetensors` above |
-| Kling 4 Image to Video | `ltx_plate_tools` (its fal API Call node) | none local: it calls fal.ai. Put your [fal key](https://fal.ai/dashboard/keys) in the `FAL_KEY` environment variable on the ComfyUI machine and restart ComfyUI |
+| Kandinsky Image SR | [kandinsky-image-sr](https://github.com/kandinskylab/kandinsky-image-sr) (the whole repo is the pack) | none in `models/`: the node downloads [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) (8 GB) into the Hugging Face cache on first use |
+| Kandinsky Video SR | [kandinsky-video-sr](https://github.com/kandinskylab/kandinsky-video-sr) (its `comfyui` folder, installed as `kandinsky6-sr`), `ltx_plate_tools` | the whole [Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) bundle (17 GB) in `diffusion_models/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/`: the transformer, VAE and latent upscaler weights with their `config.json` files, `model_index.json` and `scheduler/` |
+| Depth Pro 2 | `ltx_plate_tools` (its Depth Pro 2 node) and Apple's [depth_pro_2](https://github.com/apple-aiml-research/ml-depth-pro-2) Python package | `depthpro2/depthpro2-h.safetensors` from [apple/DepthPro2-H](https://huggingface.co/apple/DepthPro2-H) and `depthpro2/depthpro2-focal.safetensors` from [apple/DepthPro2-focal](https://huggingface.co/apple/DepthPro2-focal) (both saved as `model.safetensors` there). The lighter L / B / S models are optional: download them by hand as `depthpro2-l/-b/-s.safetensors` |
+| Fal Upscale | nothing in ComfyUI: Nuke calls fal.ai itself | none local. You need your own [fal.ai](https://fal.ai) account and its key in the `FAL_KEY` environment variable on the machine that runs Nuke (see [Gizmo notes](#gizmo-notes)) |
 
 The Lightricks (LTX-2.5), Flux 3 Klein and Ideogram 4.6 repos on Hugging Face are gated:
 accept their licence on the model page while signed in, and give the installer
@@ -191,8 +211,10 @@ The installer:
 
 - copies this repo's two ComfyUI node packs into `custom_nodes`:
   `ltx_plate_tools` (Plate Prep and Restore, Plate Aspect Pad, Veo Video
-  Frames, Outpaint Canvas and Restore, Nano Banana 3 on Vertex AI and fal API
-  Call) and `audio_fallback` (the silent audio track LTX Refine needs);
+  Frames, Outpaint Canvas and Restore, Nano Banana 3 on Vertex AI, fal API
+  Call and Depth Pro 2) and `audio_fallback` (the silent audio track LTX
+  Refine needs), then pip-installs what they need (Apple's `depth_pro_2`
+  package);
 - clones the other node packs the ticked gizmos need and installs their
   Python requirements with ComfyUI's own Python (uses `git` if you have it,
   else downloads the zip);
@@ -279,10 +301,11 @@ The gizmo part of the name is fixed per gizmo: `LTXAlpha`, `LTXHDR`,
 `QwenT2I`, `QwenT2ITurbo`, `QwenOutpaint`, `QwenBGRemove`, `QwenLightBlend`,
 `QwenOutfit`, `Flux3Klein`, `Flux3KleinDistilled`, `NanoBanana2`,
 `NanoBananaPro`, `NanoBanana3`, `MiniMaxH3`, `FastH3`, `H3Ref`, `H3VFXEdit`, `H3Image`,
-`Ideogram46`, `Veo31`, `Veo31Ref`, `Kling4`, `DSINENormal`, `NormalCrafter`, `VDADepth` or
-`Gemini31Pro`.
+`Ideogram46`, `Veo31`, `Veo31Ref`, `KandinskySR`, `KandinskyVSR`, `FalUpscale`, `DSINENormal`,
+`NormalCrafter`, `VDADepth`, `DepthPro2` or `Gemini31Pro`.
 
-The node itself is named `Comfy_<Gizmo>`, numbered by Nuke. When the gizmo
+The node itself is named `Comfy_<Gizmo>` (`Fal_FalUpscale` for Fal Upscale),
+numbered by Nuke. When the gizmo
 part ends in a number, a `_1`, `_2` ... counter follows it
 (`Comfy_NanoBanana3_1`), so Nuke doesn't count up the model's version.
 
@@ -299,6 +322,12 @@ project directory, or one folder up from the .nk when that is empty.
 └── outputs/<Name>_<Gizmo>/<Name>_<Gizmo>_<colorspace>_v001.####.exr
 ```
 
+Fal Upscale writes PNGs under `Comp/Inputs/fal` instead, laid out the same
+way, with a `.json` next to each result that records the model and settings.
+
+With **ACES Roundtrip** off, the source names also carry `sRGB`
+(`_Source_sRGB_v001`), so they don't mix with the ACES ones.
+
 The **source** and **output** versions are separate:
 
 - **source** + **Version up source**: Render in ComfyUI uses
@@ -306,7 +335,11 @@ The **source** and **output** versions are separate:
   only some frames are missing, only those are rendered. Changed something
   upstream? Press **Version up source** and the input is rendered fresh at the
   next render. Typing an older number goes back to that render. Both controls
-  are greyed out when every connected input is a plain Read.
+  are greyed out when every connected input is a plain Read that can be sent
+  as it is. A Read is rendered first when ACES Roundtrip is off (unless its
+  **raw** is ticked), or when an EXR's data window doesn't match its format.
+  Sources are always written full frame, black where there is no picture, so
+  a small picture on a bigger canvas reaches the model with its border.
 - **version** + **Version up output**: the output version, starting at 001.
   To try again from the same source (a new seed, other settings), press
   **Version up output**. The source is reused and earlier outputs are kept.
@@ -330,11 +363,32 @@ though ComfyUI can write one. A deep project folder plus a long Name can
 reach that, so the gizmo stops before rendering and says so: use a shorter
 Name or project folder.
 
+### Color Management
+
+The gizmos that return a picture have a **Color Management** line in the
+output section:
+
+- **ACES Roundtrip** on: ComfyUI converts the inputs from ACES for the model
+  and the result back. **output colorspace** is the colorspace of the written
+  files, which the node's Read also uses, and **highlights** sets how values
+  above 1 get through (see below).
+- **ACES Roundtrip** off: no ACES anywhere, as when you work without it. Nuke
+  writes the inputs as plain sRGB, ComfyUI passes the pixels through
+  untouched, and the result is read back as sRGB. **output colorspace** and
+  **highlights** do nothing then, so they are greyed out. A plain Read with
+  **raw** ticked is sent as it is.
+
+A new node sets the checkbox from Nuke's own setup: on with an ACES config or
+working space, off otherwise. The status line mentions it when the two don't
+match. The depth, normal, matte and text gizmos don't have the checkbox, and
+neither do the LTX HDR ones, whose result has to come back through ACES.
+
 ### Highlights
 
 Most of the models work on display-referred 0-1 images, so scene-linear
 values above 1 can't go through them unchanged. Every gizmo that sends an
-image to such a model has a **highlights** menu:
+image to such a model has a **highlights** menu, on the Color Management line
+or, where there is no **output colorspace** next to it, in the settings:
 
 - **roll off**: the image goes in through the ACES output transform for sRGB
   and comes back through its inverse, so highlights are compressed rather
@@ -346,9 +400,12 @@ image to such a model has a **highlights** menu:
   and whites stay at 1.
 
 It defaults to **roll off** on the image and video gizmos, and to **clip** on
-DSINE Normals, NormalCrafter, VDA Depth and LTX Alpha Gen, where it only sets
-what the model sees. The LTX HDR gizmos have no menu, since they work in scene-linear.
-On Gemini 3.1 Pro it only applies to what is sent.
+DSINE Normals, NormalCrafter, VDA Depth, Depth Pro 2 and LTX Alpha Gen, where it only sets
+what the model sees. The LTX HDR gizmos have no menu, since they work in scene-linear,
+and the Kandinsky upscalers have none either: they always clip.
+On Gemini 3.1 Pro it only applies to what is sent. Fal Upscale does the
+conversion in Nuke, so its **roll off** needs an ACES 1.x config there;
+without one it clips.
 
 How **roll off** is done depends on ComfyUI's OCIO config:
 
@@ -375,9 +432,10 @@ Either way, comp the result back over the plate only where it changed.
   result on every frame. The text to image gizmos have no frame.
 - **crop** + **crop area** (LTX Alpha Gen, Qwen Image Edit, Remove
   Background, Light Blend, Outfit Swap, Nano Banana, MiniMax H3 Image,
-  Ideogram 4.6 Edit, NormalCrafter): send only an area of the plate, for more detail on a small fix.
+  Ideogram 4.6 Edit, NormalCrafter, Kandinsky Image SR): send only an area of the plate, for more detail on a small fix.
   The area starts as the whole plate and follows the plate's resolution until
-  you move it in the viewer. The result is put back in the full plate frame.
+  you move it in the viewer. The result is put back in the full plate frame,
+  except on Kandinsky Image SR, where it stays the area, upscaled.
 - **seed** + **increment** (gizmos with a seed): with increment on (the
   default), the seed goes up by 1 after each render is sent, as ComfyUI's
   "increment" does, so every render is a new attempt. The seed a render used
@@ -392,7 +450,7 @@ Either way, comp the result back over the plate only where it changed.
   Read; a Read on `default` (or an OCIO role) counts as ACES2065-1. ACES 1.2,
   1.3 and 2.0 names, and nuke-default names, are matched to ComfyUI's config.
 - **output colorspace**: the written files' colorspace, which the node's Read
-  also uses.
+  also uses (see [Color Management](#color-management)).
 - **Reload result**, **Cancel** and **Bring in output**.
   - **Bring in output** puts a Read of the result straight under the node,
     with any extra nodes stacked below it.
@@ -403,7 +461,8 @@ Either way, comp the result back over the plate only where it changed.
     lines the bigger canvas up with the plate. LTX Outpaint brings in just the
     Read. Nano Banana 3 adds a Premult (its alpha is written straight), and
     for **layers** one Read > Premult per layer, merged over each other back
-    to front.
+    to front. The Kandinsky upscalers bring in just the Read, at the upscaled
+    size.
   - The node's own Read skips Nuke's file localization, so re-rendering a
     version always shows the new files.
 
@@ -588,13 +647,22 @@ Either way, comp the result back over the plate only where it changed.
   audio. Reference to Video takes up to 3 pictures on `ref1`-`ref3` (ref1 can
   be the plate) and doesn't start on the frame. Weapon or violence wording
   gets blocked by Google's filter.
-- **Kling 4 Image to Video**: connect the start frame to `first`, and
-  optionally `mid` and `last` (each at least 300x300, aspect 0.4-2.5).
-  **prompt** (optional) describes the motion and camera; **duration** 3-30 s,
-  **resolution** 720p, 1080p or 4K. The clip follows the start frame's shape.
-  There is no seed, so every render is a new paid call, on the fal account
-  whose key is in `FAL_KEY`. The frames are uploaded to fal's storage: mind
-  client confidentiality. No audio.
+- **Fal Upscale** (Nodes > FalGizmos): runs on [fal.ai](https://fal.ai)
+  straight from Nuke, one frame at a time.
+  - **model** picks the upscaler, and its own settings show up below it. Topaz
+    Precision and Bria Upscale Exact stay faithful to the picture, Topaz
+    Generative rebuilds detail, Crystal is made for faces and Recraft Crisp
+    for graphics and AI images. **scale** goes up to 4x or 8x depending on the
+    model; Recraft Crisp has a fixed one. **cost** shows the model's price when
+    the gizmo was made: check fal's site for the current one.
+  - Every render is a paid call on your own fal account. Create a key on fal's
+    site, put it in an environment variable named `FAL_KEY` for your user, and
+    restart Nuke. The gizmo only reads it from there: it has no field for it,
+    and never writes it to the script or the output files. Don't put the key
+    in a script, in `menu.py` or in a repo.
+  - The frame is sent as an 8-bit sRGB PNG and uploaded to fal's storage: mind
+    client confidentiality.
+  - **timeout** (advanced, 15 minutes) cancels a request that takes too long.
 - **DSINE Normals**: fov, iterations and resolution. **output** is
   `normals -1..1` or `encoded 0..1`.
 - **NormalCrafter**: **resolution** is the longest side the model sees (1024;
@@ -608,6 +676,25 @@ Either way, comp the result back over the plate only where it changed.
   metric. 0-1 is normalised over the frames sent, so render the whole shot in
   one go. **input size** is the short side the model sees: higher means more
   detail and much more VRAM. Desqueeze anamorphic plates first.
+- **Kandinsky Image SR**: **scale** x1 (clean up at the same size), x2 or
+  x4, and **creativity** 0-8 (4 = the model's default): higher invents more
+  detail, lower keeps text, faces and fine patterns truer. One frame only,
+  as each frame is upscaled on its own and a range would flicker. The first
+  render downloads the model (8 GB). x4 of a 4K plate is a 16K image.
+- **Kandinsky Video SR**: **scale** 2x or 4x; **tile overlap** and **seed**
+  are in advanced. Up to 361 frames (15 s at 24 fps) per render: split longer
+  shots. The frame count is padded to what the model takes and trimmed back,
+  and frames are never dropped, so other frame rates than 24 work but are a
+  little off its training. The model works in 8 bits and holds the whole
+  upscaled shot in RAM: HD x2 is fine, HD x4 or 4K plates need short ranges.
+- **Depth Pro 2**: metric depth in metres from the camera along its axis
+  (z-depth), consistent over the shot. With **focal length** 0 the model
+  estimates it, one value for the shot; give the lens (mm) and **film back
+  width** (mm, as a Camera's horizontal aperture) to get the scale right. Far
+  areas and sky are clamped to **max depth**. **model** picks H+ (the best,
+  downloaded by the installer) or the lighter L / B / S. It runs at full plate
+  size: out of memory, lower **window** or **scale** (advanced). Desqueeze
+  anamorphic plates first.
 - **Gemini 3.1 Pro** (text, not images):
   - **send**: `frame` (one frame, as PNG), `frame range as video` (the range as
     an H.264 MP4, up to 600 frames) or `text only` (just the prompt).
@@ -728,7 +815,9 @@ images too dark there; the compositor uses the plain image.
    - the read and write node ids
    - `suffix`, which becomes the gizmo name
    - `frames: single` or a range with `max_frames`
-   - the output kind (`matte` / `image` / `normals`) and colorspace
+   - the output kind (`matte` / `image` / `normals`) and colorspace, plus
+     `"no_colour_management": true` for an `image` whose result must come back
+     through ACES (no ACES Roundtrip checkbox), as on the LTX HDR gizmos
    - `usage`: the lines of the **How to use** tab
    - optional `refs` and `enhancer`
    - the knobs to expose: each one is a `node` + `input` in the API graph, or
@@ -743,7 +832,9 @@ images too dark there; the compositor uses the plain image.
      **refined prompt** box.
    - optional `boxes` ({`node`, `count`, `after`}): area boxes for a Create
      Bounding Boxes node, as on the Flux gizmos.
-   - optional `crop` ({`default`}): the source crop, as on LTX Alpha Gen.
+   - optional `crop` ({`default`, optional `uncrop`}): the source crop, as on
+     LTX Alpha Gen. `"uncrop": false` keeps the result as the cropped area
+     instead of putting it back in the plate frame, for upscalers.
    - optional `extend_area` ({`node`, optional `prefix`}): pads the plate out
      to a `bbox` knob named `extend_area`, as on Qwen Outpaint. The box is sent
      as the node's `left` / `right` / `top` / `bottom` inputs, with `prefix`
@@ -769,8 +860,14 @@ images too dark there; the compositor uses the plain image.
    `SOURCES` in `tools/make_catalog.py` (and its smaller version to `MEDIUM`,
    if there is one), then run `python tools/make_catalog.py`. It reads sizes
    from Hugging Face and stops if any workflow loads a file it doesn't know.
-   A new custom node goes in `PACKS`, a ComfyUI node newer than `MIN_COMFYUI`
-   in `NODE_VERSIONS`, and the gizmo in a `FAMILIES` group.
+   A file can sit in a sub-folder (`bundle/vae/x.safetensors`, written with
+   `/`; the gizmos send the ComfyUI machine's own separator), and a 4th item
+   lists files the installer fetches with it (config files, or
+   `(name, repo, path)` from another repo). A new custom node goes in
+   `PACKS` (with `subdir` when the pack is one folder of its repo,
+   `requirements: false` to skip a requirements.txt that doesn't install from
+   there, and `pip` for packages to install), a ComfyUI node newer than
+   `MIN_COMFYUI` in `NODE_VERSIONS`, and the gizmo in a `FAMILIES` group.
 6. Run `python install.py` (or the installer) and restart Nuke.
 
 ## Tests
@@ -785,7 +882,7 @@ because Nuke reads bare numbers as a frame range.
 - `nuke_test.py`, `nuke_test_workflow.py`, `nuke_test_qwen.py`,
   `nuke_test_normals.py`: end-to-end per gizmo. The gizmos added since
   (text to image, Outpaint, the video gizmos, MiniMax H3 Image, NormalCrafter,
-  VDA Depth, LTX Refine, LTX Layout to Render, LTX Outpaint, I2V HDR and
-  Ideogram 4.6 Edit) have no tests yet, and the Google and fal gizmos have
+  VDA Depth, LTX Refine, LTX Layout to Render, LTX Outpaint, I2V HDR,
+  Ideogram 4.6 Edit, the Kandinsky upscalers and Depth Pro 2) have no tests yet, and the Google and fal gizmos have
   none because every run is a paid API call.
 - `test_colorspace.py`: colorspace name matching against the live ComfyUI.
