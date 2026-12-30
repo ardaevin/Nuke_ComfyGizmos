@@ -226,8 +226,34 @@ class CG_Take(bpy.types.PropertyGroup):
     folder: StringProperty()      # the take's folder (plate, result, take.json)
 
 
+def _output_root():
+    """The folder everything is written under (<blend>/<camera>/<workflow>/ inside it)."""
+    root = _prefs().output_root.strip() or "//comfy"
+    if root.startswith("//") and not bpy.data.filepath:
+        raise _Abort("save the .blend first (the output folder is next to it), or set an absolute "
+                     "output folder in the add-on preferences")
+    return os.path.normpath(bpy.path.abspath(root))
+
+
+def _is_own(path):
+    """Is it in this file's output folder? A .blend saved as another shot brings the first shot's takes along:
+    those aren't. Drive letters don't count (one share can be mapped twice)."""
+    try:
+        root = _output_root()
+    except _Abort:                                  # not saved yet: nothing to compare with
+        return True
+    path, root = (os.path.normcase(os.path.splitdrive(os.path.normpath(p))[1])
+                  for p in (bpy.path.abspath(path), root))
+    return path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _own_takes(s):
+    """This shot's takes. The others stay in s.takes, only not shown or counted."""
+    return [t for t in s.takes if _is_own(t.folder or t.path)]
+
+
 def _take(s, version):
-    return next((t for t in s.takes if t.version == version), None)
+    return next((t for t in _own_takes(s) if t.version == version), None)
 
 
 def _is_seq(take):
@@ -242,7 +268,7 @@ def _take_label(take):
 
 def _take_items(self, context):
     items = [(str(t.version), _take_label(t), t.path, t.version)
-             for t in sorted(self.takes, key=lambda t: -t.version)] or [("0", "no takes yet", "", 0)]
+             for t in sorted(_own_takes(self), key=lambda t: -t.version)] or [("0", "no takes yet", "", 0)]
     _ENUM_CACHE[self.as_pointer()] = items
     return items
 
@@ -583,11 +609,7 @@ def _capture(context, path, mode="CYCLES", frames=None):
 # --------------------------------------------------------------------------- rendering
 
 def _take_root(scene, cam, wf):
-    root = _prefs().output_root.strip() or "//comfy"
-    if root.startswith("//") and not bpy.data.filepath:
-        raise _Abort("save the .blend first (the output folder is next to it), or set an absolute "
-                     "output folder in the add-on preferences")
-    root = os.path.normpath(bpy.path.abspath(root))
+    root = _output_root()
     blend = os.path.splitext(os.path.basename(bpy.data.filepath))[0] if bpy.data.filepath else "untitled"
     return os.path.join(root, _clean(blend), _clean(cam.name), wf["suffix"]).replace("\\", "/")
 
@@ -661,7 +683,7 @@ def _listing(folder, fresh=False):
 
 def _highest_clip_output(s, folder):
     """The highest number a clip workflow used: output versions, and the take folders from before it had them."""
-    numbers = [t.version for t in s.takes]
+    numbers = [t.version for t in _own_takes(s)]
     if folder:
         numbers += [_highest_output(folder), _next_version(folder) - 1]
     return max(numbers, default=0)
@@ -832,7 +854,7 @@ def _remove_leftovers(job):
                 print("[ComfyGizmos] old frame not removed:", e)
 
 
-_LOOK_FOR_OLD_TAKES = True        # set when a file was opened; _tick does the work
+_LOOK_FOR_OLD_TAKES = True        # set when a file was opened or saved; _tick does the work
 
 
 @bpy.app.handlers.persistent
@@ -850,12 +872,40 @@ def _number_after_old_takes():
             s = _settings(cam, wf_id) if _is_clip(wf_id) and _versioned(wf_id) else None
             if s is None or s.is_property_set("output_version"):
                 continue
-            old = [t.version for t in s.takes if os.path.basename(os.path.dirname(os.path.normpath(t.folder))) != "outputs"]
+            takes = _own_takes(s)
+            old = [t.version for t in takes if os.path.basename(os.path.dirname(os.path.normpath(t.folder))) != "outputs"]
             if old:
                 try:
-                    s.output_version = max(t.version for t in s.takes) + 1
+                    s.output_version = max(t.version for t in takes) + 1
                 except AttributeError:                        # a library override that can't be edited
                     pass
+
+
+def _leave_other_shots_takes():
+    """After saving a .blend as another shot: cameras stop showing the first shot's results. Done once per
+    workflow: an image of another shot that is put on the camera by hand later stays."""
+    for cam in bpy.data.objects:
+        if cam.type != "CAMERA" or cam.library is not None:
+            continue
+        moved = False
+        try:
+            for wf_id in WF:
+                s = _settings(cam, wf_id)
+                if s is None or not s.is_property_set("shown"):
+                    continue
+                own = _own_takes(s)
+                if len(own) == len(s.takes) or _take(s, int(s.shown or 0)) is not None:
+                    continue
+                moved = True
+                if own:
+                    s.shown = str(max(t.version for t in own))      # -> on the camera background too
+                else:
+                    s.property_unset("shown")
+            bg = _our_background(cam)
+            if moved and bg is not None and cam.data.library is None and not _is_own(bg.image.filepath):
+                cam.data.background_images.remove(bg)
+        except (AttributeError, TypeError, RuntimeError) as e:      # a library override that can't be edited
+            print("[ComfyGizmos] {}: other shot's takes: {}".format(cam.name, e))
 
 
 def _source_info(pattern, frame):
@@ -1091,6 +1141,7 @@ def _tick():
     if _LOOK_FOR_OLD_TAKES:
         _LOOK_FOR_OLD_TAKES = False
         try:
+            _leave_other_shots_takes()
             _number_after_old_takes()
         except Exception as e:                              # never stop this timer: it follows every render
             print("[ComfyGizmos] older takes not looked up:", e)
@@ -1232,7 +1283,8 @@ def _finish(job, s, state, info):
     take = s.takes.add()
     take.version, take.frame, take.path, take.folder = job["version"], job["frame"], job["result"], job["folder"]
     take.last = job.get("last", 0)
-    s.shown = str(job["version"])                         # -> shown on the camera background
+    if _take(s, job["version"]) is not None:              # not when the file became another shot meanwhile
+        s.shown = str(job["version"])                     # -> shown on the camera background
     s.state = "done"
     s.status = "done in {}s - v{:03d}{}".format(secs, job["version"], " - " + job["notes"] if job["notes"] else "")
 
@@ -1361,7 +1413,7 @@ class CG_OT_play_source(_WFOperator, bpy.types.Operator):
 
 def _output_take(s):
     """Versioned workflows: the take of the output version, else the newest take."""
-    return _take(s, s.output_version) or max(s.takes, key=lambda t: t.version, default=None)
+    return _take(s, s.output_version) or max(_own_takes(s), key=lambda t: t.version, default=None)
 
 
 def _ref_number(ref_name):
@@ -1621,7 +1673,7 @@ def _from_take_items(self, context):
         s = _settings(cam, wf_id)
         if s is None or _is_clip(wf_id):
             continue
-        for t in sorted(s.takes, key=lambda t: -t.version):
+        for t in sorted(_own_takes(s), key=lambda t: -t.version):
             items.append(("{}:{}".format(wf_id, t.version), "{}  {}".format(WF[wf_id]["label"], _take_label(t)),
                           t.path))
     items = items or [("NONE", "no still takes on this camera yet", "")]
@@ -1808,7 +1860,7 @@ def _draw_workflow(self, context):
         _draw_render_button(layout, cam, s, wf_id, clip)
         _draw_shown_output(layout, cam, s, wf_id)
         if clip:
-            if len(s.takes):
+            if _own_takes(s):
                 row = layout.row(align=True)
                 row.operator("comfygizmos.take_settings", icon="LOOP_BACK",
                              text="Use output v{:03d}'s settings".format(int(s.shown or 0))).wf_id = wf_id
@@ -2000,7 +2052,7 @@ def _draw_refined(layout, context, s, wf_id):
 
 
 def _draw_takes(layout, cam, s, wf_id):
-    if not len(s.takes):
+    if not _own_takes(s):
         return
     box = layout.box()
     box.prop(s, "shown")
@@ -2020,7 +2072,7 @@ def _draw_takes(layout, cam, s, wf_id):
 def _draw_shown_output(layout, cam, s, wf_id):
     """Versioned workflows: the output version is the take, so only how it is shown on the camera."""
     bg = _our_background(cam)
-    if bg is None or not len(s.takes):
+    if bg is None or not _own_takes(s):
         return
     box = layout.box()
     row = box.row(align=True)
@@ -2084,6 +2136,8 @@ def register():
         bpy.app.timers.register(_tick, first_interval=1.0, persistent=True)
     if _file_opened not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_file_opened)
+    if _file_opened not in bpy.app.handlers.save_post:      # Save As can make it another shot's file
+        bpy.app.handlers.save_post.append(_file_opened)
     from . import tatami                           # Comfy Tatami: image / text -> PBR material (its own panel)
     tatami.register()
 
@@ -2098,6 +2152,8 @@ def unregister():
         bpy.app.timers.unregister(_tick)
     if _file_opened in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_file_opened)
+    if _file_opened in bpy.app.handlers.save_post:
+        bpy.app.handlers.save_post.remove(_file_opened)
     for wf_id in WF:
         if hasattr(bpy.types.Object, "cg_" + wf_id):
             delattr(bpy.types.Object, "cg_" + wf_id)
