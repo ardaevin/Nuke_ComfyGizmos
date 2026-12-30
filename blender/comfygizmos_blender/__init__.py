@@ -8,11 +8,13 @@ Nano Banana Pro works like the Nuke gizmos: a source version and an output versi
 The source (<output folder>/<blend>/<camera>/<workflow>/sources/<camera>_<Gizmo>_Source_v###.####.png) is
 reused while that frame is on disk, so trying again doesn't render Blender again; the output goes to
 outputs/v###/ with take.json (the settings it was made with), and rendering over an output asks first.
-The other workflows make a new take folder per render: <workflow>/v###/ with the plate, result and take.json.
+The other still-image workflows work the same way.
 
 Clip workflows (LTX Layout to Render) send a frame range instead: a Solid playblast (or a Cycles render) of the
-camera, and get back a PNG sequence shown as an image-sequence background. Their stills (first / mid / last)
-can be takes of the other workflows on the same camera.
+camera, and get back a PNG sequence shown as an image-sequence background. They have the same source and output
+versions; only the range's missing source frames are made. Their stills (first / mid / last) can be takes of the
+other workflows on the same camera. (Before 2026-12-30 each clip render was a take folder of its own,
+<workflow>/v###/ with the layout, result and take.json: those still show, and output numbers go on after them.)
 
 Shares the workflow files and the ComfyUI client with the Nuke gizmos; install.py --blender copies them in."""
 
@@ -85,10 +87,11 @@ BLENDER_WORKFLOWS = {
                          "defaults": {"prompt": "Turn this 3D render into a real photograph. Keep the exact layout, "
                                                "camera angle and every object\u2019s shape and position."}},
     # clip: sends the frame range. highlights: the layout is display-referred sRGB, there is nothing above 1
-    "ltx_layout": {"hide": ["highlights"], "clip": True},
+    "ltx_layout": {"hide": ["highlights"], "clip": True, "versions": True},
 }
 NUKE_PREFS = models.PREFS_FILE    # the settings shared with the Nuke gizmos (GCP project, tier, picked gizmos)
 POLL_SECONDS = 2.0
+LISTING_SECONDS = 2.0             # panels redraw often and the project drive can be slow: folder listings are reused
 NO_CONTACT_SECONDS = 300          # keep trying this long when ComfyUI doesn't answer (it can be too busy to reply)
 RESULT_TAG = "comfygizmos"        # custom property on the result images = which background images are ours
 
@@ -434,7 +437,10 @@ def _settings_class(wf_id, wf):
         "show_refined": BoolProperty(name="Refined prompt", default=True),
         "source_version": IntProperty(
             name="source", default=1, min=1, soft_max=999,
-            description="The source (plate) version Render in ComfyUI sends. Used as it is when it is on disk for "
+            description="The source (playblast) version Render sends. Frames that are on disk are used as they are, "
+                        "missing ones are made first: after changing the scene, press Version up source. Type an "
+                        "older number to go back to that playblast" if clip else
+                        "The source (plate) version Render in ComfyUI sends. Used as it is when it is on disk for "
                         "this frame, rendered first when not. Type an older number to go back to that render"),
         "output_version": IntProperty(
             name="output", default=1, min=1, soft_max=999, update=_output_version_changed,
@@ -637,6 +643,221 @@ def _output_exists(folder, cam, wf, version):
     return os.path.isdir(d) and any(n.startswith(name + ".") for n in os.listdir(d) for name in names)
 
 
+_LISTINGS = {}                    # folder -> (when, its file names)
+
+
+def _listing(folder, fresh=False):
+    """The names in a folder. While drawing they may be LISTING_SECONDS old; fresh=True reads them again."""
+    now, hit = time.monotonic(), _LISTINGS.get(folder)
+    if not fresh and hit is not None and now - hit[0] < LISTING_SECONDS:
+        return hit[1]
+    try:
+        names = frozenset(os.listdir(folder))
+    except OSError:
+        names = frozenset()
+    _LISTINGS[folder] = (now, names)
+    return names
+
+
+def _highest_clip_output(s, folder):
+    """The highest number a clip workflow used: output versions, and the take folders from before it had them."""
+    numbers = [t.version for t in s.takes]
+    if folder:
+        numbers += [_highest_output(folder), _next_version(folder) - 1]
+    return max(numbers, default=0)
+
+
+def _clip_output_exists(folder, cam, wf, version, fresh=False):
+    if "v{:03d}".format(version) in _listing(folder, fresh):               # a take folder from before
+        return True
+    names = tuple(name + "." for name in _output_names(cam, wf, version))
+    return any(n.startswith(names) for n in _listing(_output_dir(folder, version), fresh))
+
+
+def _clip_range(s, scene):
+    return (s.frame_first, s.frame_last) if s.use_range else (scene.frame_start, scene.frame_end)
+
+
+def _checked_clip_range(s, scene):
+    first, last = _clip_range(s, scene)
+    count = last - first + 1
+    if count < 1:
+        raise _Abort("empty frame range {}-{}".format(first, last))
+    if count > s.max_frames:
+        raise _Abort("{} frames ({}-{}) - 'max frames' is {}. Raise it (advanced) or send a shorter range"
+                     .format(count, first, last, s.max_frames))
+    return first, last
+
+
+def _missing_frames(pattern, first, last, fresh=False):
+    names, name = _listing(os.path.dirname(pattern), fresh), os.path.basename(pattern)
+    return [f for f in range(first, last + 1) if name % f not in names]
+
+
+def _runs(frames):
+    """[1, 2, 3, 7, 8] -> [(1, 3), (7, 8)]"""
+    out = []
+    for f in frames:
+        if out and f == out[-1][1] + 1:
+            out[-1] = (out[-1][0], f)
+        else:
+            out.append((f, f))
+    return out
+
+
+def _render_size(scene):
+    r = scene.render
+    return r.resolution_x * r.resolution_percentage // 100, r.resolution_y * r.resolution_percentage // 100
+
+
+def _png_size(path):
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+_SOURCE_NOTES = {}                # sidecar path -> (when, {frame: how it was made})
+
+
+def _source_notes(pattern, fresh=False):
+    """How each frame of a source version was made ({} when that isn't known); reused as _listing's names are."""
+    path = _source_sidecar(pattern)
+    now, hit = time.monotonic(), _SOURCE_NOTES.get(path)
+    if not fresh and hit is not None and now - hit[0] < LISTING_SECONDS:
+        return hit[1]
+    try:
+        with open(path, encoding="utf-8") as f:
+            notes = json.load(f).get("frames") or {}
+    except (OSError, ValueError, AttributeError):
+        notes = {}
+    _SOURCE_NOTES[path] = (now, notes)
+    return notes
+
+
+def _make_clip_source(context, s, cam, wf, folder, first, last):
+    """A clip's source version: the frames of the range that aren't on disk yet are made, the others stay. New
+    frames that wouldn't match the ones there (size, Solid / Cycles) are refused. Returns the status text."""
+    scene, mode = context.scene, s.plate_mode
+    version = "source v{:03d}".format(s.source_version)
+    pattern = _source_pattern(folder, cam, wf, s.source_version)
+    missing = _missing_frames(pattern, first, last, fresh=True)
+    if not missing:
+        return version + " reused"
+    todo = set(missing)
+    have = next((f for f in range(first, last + 1) if f not in todo), None)
+    if have is not None:
+        hint = " Press 'Version up source' to make the whole range new, or set it back"
+        size, now = _png_size(pattern % have), _render_size(scene)
+        cropped = mode == "CYCLES" and scene.render.use_border and scene.render.use_crop_to_border
+        if size and size != now and not cropped:
+            raise _Abort("{} is {}x{}, its {} missing frames would be {}x{}.{}".format(
+                version, size[0], size[1], len(missing), now[0], now[1], hint))
+        was = _source_notes(pattern, fresh=True).get(str(have), {}).get("mode")
+        if was and was != mode:
+            raise _Abort("{} was made with {}, its {} missing frames would be {}.{}".format(
+                version, was.title(), len(missing), mode.title(), hint))
+    how = "Solid playblast" if mode == "SOLID" else "Cycles render"
+    for a, b in _runs(missing):
+        try:
+            how = _capture(context, pattern, mode, (a, b)).split(", frames ")[0]
+        finally:                                              # stopped half way: what was written still counts
+            left = set(_missing_frames(pattern, a, b, fresh=True))
+            _note_source(pattern, [f for f in range(a, b + 1) if f not in left], how, scene, mode)
+    if have is None:
+        return "{} made ({}, frames {}-{})".format(version, how, first, last)
+    return "{}: {} missing frames added ({})".format(version, len(missing), how)
+
+
+def _clip_source_info(pattern, first, last):
+    """(text, icon) for the panel: what of the range is on disk in this source version."""
+    count = last - first + 1
+    if count < 1:
+        return "empty frame range {}-{}".format(first, last), "ERROR"
+    missing = _missing_frames(pattern, first, last)
+    if len(missing) == count:
+        return "frames {}-{} not made yet - Render makes them first".format(first, last), "BLANK1"
+    if missing:
+        return "{} of {} frames missing - Render adds them".format(len(missing), count), "INFO"
+    made = _source_notes(pattern).get(str(first), {})
+    how = ", ".join(x for x in (made.get("from", ""), made.get("size", "")) if x)
+    return "frames {}-{} on disk{}".format(first, last, " ({})".format(how) if how else ""), "CHECKMARK"
+
+
+def _play_frames(scene, pattern, first, last):
+    """Play a PNG sequence in the animation player set in Blender's preferences (the player Blender starts for
+    View Animation, which reads the render output settings: they are set for that moment and put back)."""
+    rd, fmt = scene.render, scene.render.image_settings
+    media, file_format, old_range = getattr(fmt, "media_type", None), fmt.file_format, (scene.frame_start, scene.frame_end)
+    keep = [(rd, "filepath", rd.filepath), (rd, "use_file_extension", rd.use_file_extension),
+            (scene, "use_preview_range", scene.use_preview_range), (scene, "frame_step", scene.frame_step)]
+    try:
+        if media is not None:                                 # Blender 5: before file_format
+            fmt.media_type = "IMAGE"
+        fmt.file_format = "PNG"
+        rd.filepath = pattern.replace("%04d", "####")[:-len(".png")]
+        rd.use_file_extension = True
+        scene.use_preview_range = False
+        scene.frame_step = 1
+        _set_range(scene, first, last)
+        try:
+            bpy.ops.render.play_rendered_anim()
+        except RuntimeError as e:
+            raise _Abort("couldn't start the animation player: {}".format(e))
+    finally:
+        _set_range(scene, *old_range)
+        for obj, attr, old in keep:
+            setattr(obj, attr, old)
+        try:
+            if media is not None:
+                fmt.media_type = media
+            fmt.file_format = file_format
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+
+def _remove_leftovers(job):
+    """An output version rendered again with a shorter range: the earlier render's frames outside it go."""
+    ours = re.compile(r"^{}\.(\d+)\.png$".format(re.escape(job["out_name"])), re.I)
+    for name in _listing(job["folder"], fresh=True):
+        m = ours.match(name)
+        if m and not job["frame"] <= int(m.group(1)) <= job["last"]:
+            try:
+                os.remove(os.path.join(job["folder"], name))
+            except OSError as e:
+                print("[ComfyGizmos] old frame not removed:", e)
+
+
+_LOOK_FOR_OLD_TAKES = True        # set when a file was opened; _tick does the work
+
+
+@bpy.app.handlers.persistent
+def _file_opened(*args):
+    global _LOOK_FOR_OLD_TAKES
+    _LOOK_FOR_OLD_TAKES = True
+
+
+def _number_after_old_takes():
+    """Clip workflows with takes from before output versions: the first output version comes after those."""
+    for cam in bpy.data.objects:
+        if cam.type != "CAMERA" or cam.library is not None:
+            continue
+        for wf_id in WF:
+            s = _settings(cam, wf_id) if _is_clip(wf_id) and _versioned(wf_id) else None
+            if s is None or s.is_property_set("output_version"):
+                continue
+            old = [t.version for t in s.takes if os.path.basename(os.path.dirname(os.path.normpath(t.folder))) != "outputs"]
+            if old:
+                try:
+                    s.output_version = max(t.version for t in s.takes) + 1
+                except AttributeError:                        # a library override that can't be edited
+                    pass
+
+
 def _source_info(pattern, frame):
     """'frame 101 on disk (Cycles render, 1920x1080)', or '' when that frame isn't rendered yet."""
     if not os.path.isfile(pattern % frame):
@@ -650,17 +871,19 @@ def _source_info(pattern, frame):
     return "frame {} on disk{}".format(frame, " ({})".format(how) if how else "")
 
 
-def _note_source(pattern, frame, plate_from, scene):
+def _note_source(pattern, frames, plate_from, scene, mode):
+    if not frames:
+        return
     path = _source_sidecar(pattern)
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         data = {}
-    pct = scene.render.resolution_percentage / 100.0
-    data.setdefault("frames", {})[str(frame)] = {
-        "from": plate_from, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "size": "{}x{}".format(int(scene.render.resolution_x * pct), int(scene.render.resolution_y * pct))}
+    note = {"from": plate_from, "mode": mode, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "size": "{}x{}".format(*_render_size(scene))}
+    data.setdefault("frames", {}).update({str(f): note for f in frames})
+    _SOURCE_NOTES.pop(path, None)
     try:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
@@ -743,13 +966,8 @@ def render(context, wf_id):
 
     clip = _is_clip(wf_id)
     if clip:
-        frame, last = (s.frame_first, s.frame_last) if s.use_range else (scene.frame_start, scene.frame_end)
+        frame, last = _checked_clip_range(s, scene)
         count = last - frame + 1
-        if count < 1:
-            raise _Abort("empty frame range {}-{}".format(frame, last))
-        if count > s.max_frames:
-            raise _Abort("{} frames ({}-{}) - 'max frames' is {}. Raise it (advanced) or send a shorter range"
-                         .format(count, frame, last, s.max_frames))
     else:
         frame = last = scene.frame_current
         count = 1
@@ -768,14 +986,18 @@ def render(context, wf_id):
     available = client.colorspaces(host)
     refs = _refs(s, wf, available, frame, count)
 
-    if versioned:                                   # a still: the source is reused while that frame is on disk
+    if versioned and clip:                          # the range: only its missing frames are made
+        plate = _source_pattern(folder, cam, wf, source_version)
+        plate_from = _make_clip_source(context, s, cam, wf, folder, frame, last)
+        os.makedirs(take_dir, exist_ok=True)
+    elif versioned:                                 # a still: the source is reused while that frame is on disk
         pattern = _source_pattern(folder, cam, wf, source_version)
         plate = pattern % frame
         if os.path.isfile(plate):
             plate_from = "source v{:03d} reused".format(source_version)
         else:
             plate_from = _capture(context, plate, s.plate_mode)
-            _note_source(pattern, frame, plate_from, scene)
+            _note_source(pattern, [frame], plate_from, scene, s.plate_mode)
             plate_from = "source v{:03d} rendered ({})".format(source_version, plate_from)
         os.makedirs(take_dir, exist_ok=True)
     elif clip:
@@ -836,6 +1058,7 @@ def render(context, wf_id):
     refining = enh and values.get(enh["after"])
     job = {"key": key, "wf_id": wf_id, "camera": cam.name, "host": host, "prompt_id": prompt_id,
            "result": result, "version": version, "frame": frame, "last": last if clip else 0, "folder": take_dir,
+           "out_name": out_name,
            "enhancer_node": enh["output_node"] if refining else None,
            "started": time.time(), "notes": "; ".join(notes), "poll": ("queued", None)}
     _JOBS[key] = job
@@ -864,6 +1087,13 @@ def _poll(job):
 
 
 def _tick():
+    global _LOOK_FOR_OLD_TAKES
+    if _LOOK_FOR_OLD_TAKES:
+        _LOOK_FOR_OLD_TAKES = False
+        try:
+            _number_after_old_takes()
+        except Exception as e:                              # never stop this timer: it follows every render
+            print("[ComfyGizmos] older takes not looked up:", e)
     changed = False
     for key, job in list(_JOBS.items()):
         cam = bpy.data.objects.get(job["camera"])
@@ -996,6 +1226,8 @@ def _finish(job, s, state, info):
     for i in reversed(range(len(s.takes))):           # rendered over an output version: replace its take
         if s.takes[i].version == job["version"]:
             s.takes.remove(i)
+    if job["last"]:
+        _remove_leftovers(job)
     _reload_images(job["result"])
     take = s.takes.add()
     take.version, take.frame, take.path, take.folder = job["version"], job["frame"], job["result"], job["folder"]
@@ -1023,8 +1255,9 @@ class CG_OT_render(_WFOperator, bpy.types.Operator):
         s = _settings(cam, self.wf_id)
         if s is not None and _versioned(self.wf_id) and (cam.name, self.wf_id) not in _JOBS:
             try:
-                exists = _output_exists(_take_root(context.scene, cam, WF[self.wf_id]), cam, WF[self.wf_id],
-                                        s.output_version)
+                folder, wf = _take_root(context.scene, cam, WF[self.wf_id]), WF[self.wf_id]
+                exists = (_clip_output_exists(folder, cam, wf, s.output_version, fresh=True) if _is_clip(self.wf_id)
+                          else _output_exists(folder, cam, wf, s.output_version))
             except _Abort:
                 exists = False
             if exists:                              # as the Nuke gizmos: ask before rendering over an output
@@ -1075,7 +1308,54 @@ class CG_OT_version_up(_WFOperator, bpy.types.Operator):
         if self.which == "SOURCE":
             s.source_version = max(s.source_version, _highest_source(folder) if folder else 0) + 1
         else:
-            s.output_version = max(s.output_version, _highest_output(folder) if folder else 0) + 1
+            highest = (_highest_clip_output(s, folder) if _is_clip(self.wf_id) else
+                       _highest_output(folder) if folder else 0)
+            s.output_version = max(s.output_version, highest) + 1
+        return {"FINISHED"}
+
+
+class CG_OT_make_source(_WFOperator, bpy.types.Operator):
+    """Make this source version's missing frames now, without sending anything to ComfyUI. Frames that are on disk stay: press Version up source for a fresh playblast"""
+    bl_idname = "comfygizmos.make_source"
+    bl_label = "Make playblast"
+    wf_id: StringProperty(options={"HIDDEN"})
+
+    def execute(self, context):
+        cam, wf = _camera(context), WF[self.wf_id]
+        s = _settings(cam, self.wf_id)
+        if s is None:
+            return {"CANCELLED"}
+        try:
+            first, last = _checked_clip_range(s, context.scene)
+            text = _make_clip_source(context, s, cam, wf, _take_root(context.scene, cam, wf), first, last)
+        except _Abort as e:
+            s.state, s.status = "failed", str(e)
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        s.state, s.status = "done", text
+        return {"FINISHED"}
+
+
+class CG_OT_play_source(_WFOperator, bpy.types.Operator):
+    """Play this source version's frames in the animation player set in Blender's preferences"""
+    bl_idname = "comfygizmos.play_source"
+    bl_label = "Play"
+    wf_id: StringProperty(options={"HIDDEN"})
+
+    def execute(self, context):
+        cam, wf = _camera(context), WF[self.wf_id]
+        s = _settings(cam, self.wf_id)
+        if s is None:
+            return {"CANCELLED"}
+        try:
+            first, last = _clip_range(s, context.scene)
+            pattern = _source_pattern(_take_root(context.scene, cam, wf), cam, wf, s.source_version)
+            if first > last or _missing_frames(pattern, first, last, fresh=True):
+                raise _Abort("source v{:03d} doesn't have all frames of {}-{} yet".format(s.source_version, first, last))
+            _play_frames(context.scene, pattern, first, last)
+        except _Abort as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
         return {"FINISHED"}
 
 
@@ -1310,6 +1590,11 @@ class CG_OT_take_settings(_WFOperator, bpy.types.Operator):
                 setattr(s, "k_" + spec["name"], val)
         if _versioned(self.wf_id) and data.get("source_version"):
             s.source_version = int(data["source_version"])      # the plate it was made from
+        if _is_clip(self.wf_id) and data.get("last"):           # and its range, or the source would be extended
+            frames, scene = (int(data["frame"]), int(data["last"])), context.scene
+            s.use_range = frames != (scene.frame_start, scene.frame_end)
+            if s.use_range:
+                s.frame_first, s.frame_last = frames
         missing = []
         for ref in wf.get("refs", []):
             info = data.get("refs", {}).get(ref["name"])
@@ -1475,7 +1760,7 @@ def _draw_workflow(self, context):
     if wf.get("refs"):
         box = layout.box()
         show = True
-        if versioned:                               # collapsed by default; the header says how many are set
+        if versioned and not clip:                  # collapsed by default; the header says how many are set
             n = sum(1 for r in wf["refs"] if getattr(s, "ref_" + r["name"]) is not None)
             box.prop(s, "show_refs", icon="TRIA_DOWN" if s.show_refs else "TRIA_RIGHT", emboss=False,
                      text="References ({} set)".format(n) if n else "References")
@@ -1518,10 +1803,17 @@ def _draw_workflow(self, context):
 
     if versioned:                                   # source / output, Render, then how the output is shown
         _draw_refined(layout, context, s, wf_id)
-        _draw_versions(layout, context, cam, s, wf_id)
+        (_draw_clip_versions if clip else _draw_versions)(layout, context, cam, s, wf_id)
         _draw_status(layout, context, s)
         _draw_render_button(layout, cam, s, wf_id, clip)
         _draw_shown_output(layout, cam, s, wf_id)
+        if clip:
+            if len(s.takes):
+                row = layout.row(align=True)
+                row.operator("comfygizmos.take_settings", icon="LOOP_BACK",
+                             text="Use output v{:03d}'s settings".format(int(s.shown or 0))).wf_id = wf_id
+                row.operator("comfygizmos.open_folder", text="", icon="FILE_FOLDER").wf_id = wf_id
+            _draw_license(layout, context, wf)
         return
 
     row = layout.row()
@@ -1569,6 +1861,57 @@ def _draw_versions(layout, context, cam, s, wf_id):
         sub.label(text="v{:03d} exists - Render asks before overwriting".format(s.output_version), icon="INFO")
     if folder:
         _thumbnail(box, *_output_thumb(folder, cam, wf, s.output_version))
+
+
+def _draw_clip_versions(layout, context, cam, s, wf_id):
+    """_draw_versions for a frame range: the source is a playblast that can be made and played on its own."""
+    wf = WF[wf_id]
+    first, last = _clip_range(s, context.scene)
+    try:
+        folder = _take_root(context.scene, cam, wf)
+    except _Abort:
+        folder = None
+    box = layout.box()
+    row = box.row()
+    row.label(text="layout")
+    row.prop(s, "plate_mode", expand=True)
+
+    row = box.row(align=True)
+    row.prop(s, "source_version")
+    op = row.operator("comfygizmos.version_up", text="Version up source", icon="ADD")
+    op.wf_id, op.which = wf_id, "SOURCE"
+    if folder:
+        pattern = _source_pattern(folder, cam, wf, s.source_version)
+        text, icon = _clip_source_info(pattern, first, last)
+        missing = _missing_frames(pattern, first, last)
+        sub = box.row()
+        sub.enabled = False
+        sub.label(text=text, icon=icon)
+        row = box.row(align=True)
+        sub = row.row(align=True)
+        sub.enabled = bool(missing)
+        sub.operator("comfygizmos.make_source", icon="RENDER_ANIMATION",
+                     text="Make playblast" if s.plate_mode == "SOLID" else "Render the frames").wf_id = wf_id
+        sub = row.row(align=True)
+        sub.enabled = first <= last and not missing
+        sub.operator("comfygizmos.play_source", icon="PLAY").wf_id = wf_id
+        gone = set(missing)                               # one fixed frame: the thumbnail doesn't follow the playhead
+        shown = next((f for f in range(first, last + 1) if f not in gone), None)
+        if shown is not None:
+            _thumbnail(box, pattern % shown, "source v{:03d}, frame {}".format(s.source_version, shown))
+
+    row = box.row(align=True)
+    row.prop(s, "output_version")
+    op = row.operator("comfygizmos.version_up", text="Version up output", icon="ADD")
+    op.wf_id, op.which = wf_id, "OUTPUT"
+    if folder and _clip_output_exists(folder, cam, wf, s.output_version):
+        sub = box.row()
+        sub.enabled = False
+        sub.label(text="v{:03d} exists - Render asks before overwriting".format(s.output_version), icon="INFO")
+    take = _output_take(s)
+    if take is not None:
+        _thumbnail(box, take.path, "{}output {}".format("" if take.version == s.output_version else "latest: ",
+                                                       _take_label(take)))
 
 
 _PREVIEWS = None                                  # bpy.utils.previews collection for the thumbnails
@@ -1710,7 +2053,8 @@ def _panel_class(wf_id, wf):
 
 # --------------------------------------------------------------------------- registration
 
-_STATIC = (CG_Prefs, CG_Take, CG_OT_render, CG_OT_version_up, CG_OT_style_ref, CG_OT_send_to, CG_OT_cancel, CG_OT_use_refined, CG_OT_to_compositor,
+_STATIC = (CG_Prefs, CG_Take, CG_OT_render, CG_OT_version_up, CG_OT_make_source, CG_OT_play_source,
+           CG_OT_style_ref, CG_OT_send_to, CG_OT_cancel, CG_OT_use_refined, CG_OT_to_compositor,
            CG_OT_take_settings, CG_OT_ref_from_take, CG_OT_edit_text, CG_OT_open_folder,
            VIEW3D_PT_comfygizmos)
 
@@ -1738,6 +2082,8 @@ def register():
     _PREVIEWS = bpy.utils.previews.new()
     if not bpy.app.timers.is_registered(_tick):
         bpy.app.timers.register(_tick, first_interval=1.0, persistent=True)
+    if _file_opened not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_file_opened)
     from . import tatami                           # Comfy Tatami: image / text -> PBR material (its own panel)
     tatami.register()
 
@@ -1750,6 +2096,8 @@ def unregister():
     _JOBS.clear()
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
+    if _file_opened in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_file_opened)
     for wf_id in WF:
         if hasattr(bpy.types.Object, "cg_" + wf_id):
             delattr(bpy.types.Object, "cg_" + wf_id)

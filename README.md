@@ -800,16 +800,22 @@ the scene).
   to LTX Layout to Render** makes the shown take that workflow's first still.
 - **Refined prompt:** on workflows with a prompt enhancer, its rewrite is
   shown in a box you can collapse.
-- The still-image workflows work like the gizmos' versions: the plate is a
-  **source** version (`<workflow>/sources/`, reused while that frame is on
-  disk, so trying again doesn't render Blender again) and each render an
-  **output** version (`<workflow>/outputs/v###/`, with `take.json`), each with
-  Version up. LTX Layout makes a new take per render:
-  `<output folder>/<blend>/<camera>/<workflow>/v###/` with the layout frames,
-  the result and `take.json`. The shown take is the camera's background image
-  (a sequence for LTX Layout).
-  **Add to compositor** adds it as an Image node, and **Use this take's
-  settings** loads the settings it was made with.
+- All of them work like the gizmos' versions: the plate is a **source**
+  version (`<workflow>/sources/`, reused while that frame is on disk, so
+  trying again doesn't render Blender again) and each render an **output**
+  version (`<workflow>/outputs/v###/`, with `take.json`), each with Version
+  up. After changing the scene, press **Version up source**, or the old plate
+  is sent again. The shown output is the camera's background image (a sequence
+  for LTX Layout).
+- LTX Layout's source is a playblast of the whole range. If you make the range
+  longer, only the missing frames are made; frames of another size or mode
+  (Solid / Cycles) are refused, so a clip never mixes them. **Make playblast**
+  makes the source without sending it, and **Play** shows it in the animation
+  player set in Blender's preferences. Takes from before it had versions still
+  show, and output numbers go on after them.
+- **Add to compositor** adds the shown output as an Image node. On LTX Layout,
+  **Use output v###'s settings** loads the prompt, seed, stills, range and
+  source version it was made with.
 
 Everything is plain sRGB in and out: the plate is saved through the Standard
 view, and results come back as sRGB PNGs (16-bit for LTX Layout). In a file
