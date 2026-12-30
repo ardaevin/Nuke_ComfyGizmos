@@ -669,11 +669,18 @@ def _note_source(pattern, frame, plate_from, scene):
 
 
 def _image_file(img, what):
-    if img.source != "FILE":
-        raise _Abort("{}: '{}' is not a still image file".format(what, img.name))
+    # Blender's Open dialog takes frame 1001 for UDIM tile 1001 ('Detect UDIMs'): one tile is just a still
+    one_tile = img.source == "TILED" and len(img.tiles) == 1 and "<UDIM>" in img.filepath
+    if img.source != "FILE" and not one_tile:
+        kind = {"SEQUENCE": "an image sequence", "MOVIE": "a movie", "TILED": "a UDIM tiled image",
+                "GENERATED": "a generated image", "VIEWER": "a render / viewer image"}.get(img.source, img.source)
+        raise _Abort("{}: '{}' is loaded as {}, not a still - pick an image file whose Source is "
+                     "Single Image (Image Editor > sidebar)".format(what, img.name, kind))
     if img.is_dirty:
         raise _Abort("{}: '{}' has unsaved changes - save it first".format(what, img.name))
     path = os.path.normpath(bpy.path.abspath(img.filepath, library=img.library)).replace("\\", "/")
+    if one_tile:
+        path = path.replace("<UDIM>", str(img.tiles[0].number))
     if not os.path.isfile(path):
         raise _Abort("{}: '{}' has no file on disk ({})".format(what, img.name, path))
     return path
